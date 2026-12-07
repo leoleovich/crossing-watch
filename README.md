@@ -7,7 +7,7 @@ A mobile-first journey planner estimating road delays at five South Dublin DART 
 
 The app estimates delays from public Irish Rail passenger-train data. It does **not** observe barrier state, guarantee open gaps, or model vehicle queues. Always obey crossing signals and barriers. Check the forecast before leaving, not while driving.
 
-Choose a crossing to see the next 30 minutes without setting up a trip. Separate crossing estimates are shown separately, even if they overlap. Where the app cannot estimate a break between them it does not show a single wait countdown. **Check my arrival** is optional. **Share** sends only the app’s public address, never saved places or trip settings.
+Choose a crossing to see the next 30 minutes without setting up a trip. The timeline stripes overlapping estimates. The list keeps individual times, but the app doesn’t show a single wait countdown when it cannot estimate a break. **Check my arrival** is optional. **Share** sends only the app’s public address, never saved places or trip settings.
 
 ## Run locally
 

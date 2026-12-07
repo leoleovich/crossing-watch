@@ -76,20 +76,35 @@ test('an arrival exactly at the nominal end is not a nominal wait', () => {
   assert.equal(v.headline, 'Timing uncertain');
   assert.equal(v.bands.length,1);
 });
-test('overlap uses separate rows and lanes, never one continuous block', () => {
+test('one timeline stripes only the overlap and leaves a real gap unpainted', () => {
   const v = render([windowAt(100, 295, 540),windowAt(280, 460, 700),windowAt(520, 600, 750)], base);
   assert.equal(v.rows.length, 3);
-  assert.equal(v.bands.length, 3);
-  assert.notEqual(v.bands[0].style.top, v.bands[1].style.top);
-  assert.equal(v.bands[0].style.top, v.bands[2].style.top);
+  assert.deepEqual(v.bands.map(n=>n.className),[undefined,'overlap',undefined,undefined]);
+  const seconds = n=>Math.round(Number.parseFloat(n)*18);
+  assert.deepEqual(v.bands.map(n=>[seconds(n.style.left),seconds(n.style.width)]),
+    [[100,180],[280,15],[295,165],[520,80]]);
+  assert.equal(v.elements.get('overlap-key').classList.contains('hidden'),false);
   assert.equal(v.headline,'Several delays possible');
-  assert.match(v.listed,/Separate estimates can overlap/);
+  assert.match(v.listed,/When estimates overlap/);
   assert.doesNotMatch(v.listed, /DART|opposing/i);
+});
+test('touching estimates create neither a reopening gap nor a striped overlap', () => {
+  const v=render([windowAt(0,195,255),windowAt(195,390,450)],base,{minutes:1});
+  assert.equal(v.headline,'Several delays possible');
+  assert.equal(v.bands.length,2);
+  assert.ok(v.bands.every(n=>!n.className));
+  assert.equal(v.elements.get('overlap-key').classList.contains('hidden'),true);
+});
+test('overlap is clipped to the visible timeline and does not hide the arrival marker', () => {
+  const v=render([windowAt(-60,60,120),windowAt(-20,120,170)],base,{minutes:1});
+  assert.equal(v.bands[0].style.left,'0%');
+  assert.equal(v.bands[0].className,'overlap');
+  assert.equal(v.elements.get('timeline').children.filter(n=>n.tag==='b').length,1);
 });
 test('a long chain never supplies a merged wait countdown', () => {
   const v = render([windowAt(0,195,255),windowAt(160,420,480),windowAt(405,643,703)],base,{minutes:1});
   assert.equal(v.rows.length,3);
-  assert.equal(v.bands.length,3);
+  assert.equal(v.bands.filter(n=>n.className==='overlap').length,2);
   assert.equal(v.headline,'Several delays possible');
   assert.doesNotMatch(v.headline,/Possible wait/);
 });
