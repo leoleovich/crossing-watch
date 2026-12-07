@@ -76,11 +76,27 @@ test('an arrival exactly at the nominal end is not a nominal wait', () => {
   assert.equal(v.headline, 'Timing uncertain');
   assert.equal(v.bands.length,1);
 });
-test('only nominal overlapping estimates merge into a row and a band', () => {
+test('overlap uses separate rows and lanes, never one continuous block', () => {
   const v = render([windowAt(100, 295, 540),windowAt(280, 460, 700),windowAt(520, 600, 750)], base);
-  assert.equal(v.rows.length, 2);
-  assert.equal(v.bands.length, 2);
-  assert.doesNotMatch(v.listed, /DART|train|uncertainty|opposing/i);
+  assert.equal(v.rows.length, 3);
+  assert.equal(v.bands.length, 3);
+  assert.notEqual(v.bands[0].style.top, v.bands[1].style.top);
+  assert.equal(v.bands[0].style.top, v.bands[2].style.top);
+  assert.equal(v.headline,'Several delays possible');
+  assert.match(v.listed,/Separate estimates can overlap/);
+  assert.doesNotMatch(v.listed, /DART|opposing/i);
+});
+test('a long chain never supplies a merged wait countdown', () => {
+  const v = render([windowAt(0,195,255),windowAt(160,420,480),windowAt(405,643,703)],base,{minutes:1});
+  assert.equal(v.rows.length,3);
+  assert.equal(v.bands.length,3);
+  assert.equal(v.headline,'Several delays possible');
+  assert.doesNotMatch(v.headline,/Possible wait/);
+});
+test('a single predicted cycle still gives an estimated wait', () => {
+  const v=render([windowAt(0,195,255)],base,{minutes:1});
+  assert.equal(v.headline,'Possible wait ~3 min');
+  assert.equal(v.rows.length,1);
 });
 test('no expired estimates or estimates beyond thirty minutes appear in the display', () => {
   const v = render([windowAt(-180, -10, 30),windowAt(1800,2000,2100)], base+30);

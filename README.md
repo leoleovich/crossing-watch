@@ -7,7 +7,7 @@ A mobile-first journey planner estimating road delays at five South Dublin DART 
 
 The app estimates delays from public Irish Rail passenger-train data. It does **not** observe barrier state, guarantee open gaps, or model vehicle queues. Always obey crossing signals and barriers. Check the forecast before leaving, not while driving.
 
-Choose a crossing to see the next 30 minutes without setting up a trip. **Check my arrival** is optional. **Share** sends only the app’s public address, never saved places or trip settings.
+Choose a crossing to see the next 30 minutes without setting up a trip. Separate crossing estimates are shown separately, even if they overlap. Where the app cannot estimate a break between them it does not show a single wait countdown. **Check my arrival** is optional. **Share** sends only the app’s public address, never saved places or trip settings.
 
 ## Run locally
 
@@ -28,7 +28,7 @@ node --test testdata/barrier-ui.test.cjs
 CGO_ENABLED=0 go build -trimpath -o crossing-watch .
 ```
 
-The test suite uses synthetic train observations; CI does not need the live feed or secrets. CI runs on `main`. It tests and builds only; it does not deploy.
+The test suite uses synthetic train observations; CI does not need the live feed or secrets. After an observed train departure, the crossing estimator can use a consistent directional history where the feed does not indicate a conflict or hold. Its release time is still an estimate, not observed barrier state. CI runs on `main`. It tests and builds only; it does not deploy.
 
 ## Deploy on Linux
 

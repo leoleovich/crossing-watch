@@ -32,6 +32,15 @@ type HorizonMetric struct {
 
 var validationHorizons = []int64{60, 180, 300, 600, 1200}
 
+// A real DART delay can be long, but an expectation displaced by over a
+// full day from its issue time is not a valid same-service-day timestamp.
+func validPredictionPair(s PredictionSample) bool {
+	const day = int64(24 * 60 * 60)
+	return s.Issued > 0 && s.Model > 0 && s.Baseline > 0 &&
+		s.Model >= s.Issued-day && s.Model <= s.Issued+day &&
+		s.Baseline >= s.Issued-day && s.Baseline <= s.Issued+day
+}
+
 // Compare paired forecasts at or before the same actual-event-relative cutoff.
 // A 120s maximum observation gap accommodates polling jitter but rejects old
 // predictions. The aggregate uses the latest pre-event pair (not an arbitrary
@@ -39,7 +48,7 @@ var validationHorizons = []int64{60, 180, 300, 600, 1200}
 func (t *Tracker) score(samples []PredictionSample, actual int64) {
 	for i := len(samples) - 1; i >= 0; i-- {
 		s := samples[i]
-		if s.Issued >= actual {
+		if s.Issued >= actual || !validPredictionPair(s) {
 			continue
 		}
 		if actual-s.Issued <= 120 {
@@ -52,7 +61,7 @@ func (t *Tracker) score(samples []PredictionSample, actual int64) {
 	for _, h := range validationHorizons {
 		for i := len(samples) - 1; i >= 0; i-- {
 			s := samples[i]
-			if s.Issued > actual-h {
+			if s.Issued > actual-h || !validPredictionPair(s) {
 				continue
 			}
 			if actual-h-s.Issued > 120 {

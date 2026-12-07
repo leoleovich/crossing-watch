@@ -483,11 +483,17 @@ func (t *Tracker) plan(x *TrackedTrain, now int64) *Plan {
 			continue
 		}
 		a, d := f.A, f.D
-		dwell := max(0, f.BaseD-f.BaseA)
+		dwell := int64(0)
+		if f.BaseA > 0 && f.BaseD >= f.BaseA {
+			dwell = f.BaseD - f.BaseA
+		}
 		if i > 0 && i > lastIndex {
 			prev := p.Stops[i-1]
 			if !f.ActualA && f.A <= prev.D && (prev.ActualD || (prev.BaseD > 0 && prev.D > prev.BaseD)) {
-				run := max(0, f.BaseA-prev.BaseD)
+				run := int64(0)
+				if prev.BaseD > 0 && f.BaseA >= prev.BaseD {
+					run = f.BaseA - prev.BaseD
+				}
 				if run == 0 {
 					run = t.Runs[prev.Code+"/"+f.Code].median()
 				}
@@ -701,6 +707,48 @@ func staleAffects(x *TrackedTrain, c Crossing) bool {
 	return false
 }
 
+// learnedRun estimates typical movement in one direction between two observed
+// stops. Sparse or inconsistent history is not evidence to replace a forecast.
+func (s *sampleSet) learnedRun(km float64) int64 {
+	if s == nil || len(s.Values) < 3 {
+		return 0
+	}
+	v := append([]int64(nil), s.Values...)
+	sort.Slice(v, func(i, j int) bool { return v[i] < v[j] })
+	median := v[len(v)/2]
+	lo, hi := v[len(v)/4], v[len(v)-1-len(v)/4]
+	if median < 20 || median > 900 || km*3600/float64(median) > 180 || hi-lo > max(45, median/2) {
+		return 0
+	}
+	return median
+}
+
+func blockedSegment(plans []*Plan, p *Plan, a, b ForecastStop, arrival int64) bool {
+	ka, kb := stations[a.Code], stations[b.Code]
+	for _, lead := range plans {
+		if lead == p || lead.X.Direction != p.X.Direction || !lead.OrderKnown {
+			continue
+		}
+		x := lead.X
+		if x.State != "at station" && x.State != "departure overdue" {
+			continue
+		}
+		if (kb > ka && (x.Position <= ka || x.Position > kb)) ||
+			(kb < ka && (x.Position >= ka || x.Position < kb)) {
+			continue
+		}
+		if lead.Unresolved || x.State == "departure overdue" {
+			return true
+		}
+		for _, stop := range lead.Stops {
+			if stop.Code == x.LastLocation && !stop.ActualD && (stop.D <= x.LastEvent || stop.D >= arrival) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (t *Tracker) predictions(now int64) (map[string][]Train, TrackerStats) {
 	ps := []*Plan{}
 	st := t.Stats
@@ -737,10 +785,12 @@ func (t *Tracker) predictions(now int64) (map[string][]Train, TrackerStats) {
 	}
 	out := map[string][]Train{}
 	t.CrossingConflicts = map[string][]string{}
+	staleConflict := map[string]bool{}
 	for _, c := range crossings {
 		out[c.ID] = []Train{}
 		for _, x := range t.Trains {
 			if x.State == "stale" && staleAffects(x, c) {
+				staleConflict[c.ID] = true
 				t.CrossingConflicts[c.ID] = append(t.CrossingConflicts[c.ID], x.ID)
 			}
 		}
@@ -813,17 +863,31 @@ func (t *Tracker) predictions(now int64) (map[string][]Train, TrackerStats) {
 						break
 					}
 				}
-				if (passed && !(a.ActualD && b.ActualA)) || b.A < a.D || b.A-a.D > 3600 || b.ActualA && !a.ActualD {
+				if (passed && !(a.ActualD && b.ActualA)) || b.ActualA && !a.ActualD {
 					break
 				}
 				if b.ActualA && b.A < now-240 {
 					break
 				}
-				eta := a.D + int64(math.Round(float64(b.A-a.D)*(c.Km-ka)/(kb-ka)))
+				arrival := b.A
+				movingEstimate := false
+				if a.ActualD && !b.ActualA && !b.ActualD && x.State == "departed" &&
+					x.LastLocation == a.Code && now >= a.D && now-a.D <= retention &&
+					p.OrderKnown && x.Ahead == "" && !p.Unresolved && !staleConflict[c.ID] {
+					run := t.Runs[a.Code+"/"+b.Code].learnedRun(math.Abs(kb - ka))
+					if run > 0 && a.D+run < arrival && !blockedSegment(ps, p, a, b, a.D+run) {
+						arrival = a.D + run
+						movingEstimate = true
+					}
+				}
+				if arrival < a.D || arrival-a.D > 3600 {
+					break
+				}
+				eta := a.D + int64(math.Round(float64(arrival-a.D)*(c.Km-ka)/(kb-ka)))
 				if !b.ActualA && eta < now {
 					// An expired ETA without a downstream confirmation is unresolved,
 					// not a new passage occurring on every poll.
-					if x.LastEvent > 0 && !passed && x.LastCurrent > 0 && now-x.LastCurrent <= boardFresh && x.CurrentStatus == "R" {
+					if movingEstimate || (x.LastEvent > 0 && !passed && x.LastCurrent > 0 && now-x.LastCurrent <= boardFresh && x.CurrentStatus == "R") {
 						t.CrossingConflicts[c.ID] = append(t.CrossingConflicts[c.ID], x.ID)
 					}
 					break
@@ -841,6 +905,12 @@ func (t *Tracker) predictions(now int64) (map[string][]Train, TrackerStats) {
 				}
 				if x.State == "departure overdue" {
 					basis = "Departure overdue · uncertain"
+				}
+				if movingEstimate {
+					basis = "Learned run after observed departure"
+				}
+				if a.ActualD && b.ActualA {
+					basis = "Passage inferred from observed stops"
 				}
 				kind := x.Kind
 				if kind == "" {
