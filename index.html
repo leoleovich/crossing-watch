@@ -61,6 +61,25 @@ label, .group-label { display: block; margin-bottom: 7px; }
 .share-actions p:empty { display: none; }
 .refresh-button { margin-left: auto; }
 .forecast-tip { font-size: .75rem; margin-top: 6px; color: var(--sub); }
+.chart { margin-top: 12px; }
+.chart-track { position: relative; height: 19px; border-radius: 5px; overflow: hidden; background: var(--soft); }
+.chart-track::before {
+  position: absolute; inset: 0; content: "";
+  background-image: linear-gradient(to right, transparent calc(100% - 1px), var(--line) calc(100% - 1px));
+  background-size: calc(100% / 3) 100%;
+}
+.chart-track[aria-disabled="true"] { background: var(--line); }
+.chart-band { position: absolute; top: 3px; bottom: 3px; background: var(--delay-band); }
+.chart-band.uncertain, .chart-swatch.uncertain {
+  background: repeating-linear-gradient(135deg, var(--delay-band) 0 3px, var(--paper) 3px 6px);
+}
+.chart-ticks, .chart-key { display: flex; gap: 4px 10px; color: var(--sub); font-size: .7rem; }
+.chart-ticks { justify-content: space-between; margin-top: 3px; font-variant-numeric: tabular-nums; }
+.chart-key { flex-wrap: wrap; margin-top: 5px; }
+.chart-key span { display: inline-flex; align-items: center; gap: 4px; }
+.chart-swatch { width: 10px; height: 7px; border-radius: 1px; background: var(--delay-band); }
+.chart-arrival { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--fg); z-index: 1; }
+.chart-swatch.arrival { width: 2px; height: 9px; background: var(--fg); }
 .schedule { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 .schedule .note { margin: 0 0 8px; }
 .section-top { margin-bottom: 7px; align-items: baseline; flex-wrap: wrap; gap: 3px 10px; }
@@ -176,6 +195,11 @@ a { color: var(--accent); }
       <div id="headline" class="headline" aria-live="polite" aria-atomic="true">Checking trains…</div>
       <p id="explain" class="muted"></p>
       <small id="arrival" class="hidden"></small>
+      <div class="chart">
+        <div id="timeline" class="chart-track" role="img" aria-disabled="true" aria-label="Road-delay forecast for the next 30 minutes. See times below. Blank areas do not indicate the barrier is open."></div>
+        <div class="chart-ticks" aria-hidden="true"><span>Now</span><span>+10 min</span><span>+20 min</span><span>+30 min</span></div>
+        <div class="chart-key"><span><i class="chart-swatch" aria-hidden="true"></i>Estimated delay</span><span id="chart-uncertain-key" class="hidden"><i class="chart-swatch uncertain" aria-hidden="true"></i>Timing uncertain</span><span id="chart-arrival-key" class="hidden"><i class="chart-swatch arrival" aria-hidden="true"></i>Your arrival</span></div>
+      </div>
       <section class="schedule" aria-labelledby="schedule-label">
         <div class="section-top"><h2 id="schedule-label">Estimated road delays</h2><small>Next 30 min · Dublin time</small></div>
         <div id="windows" class="muted">Loading…</div>
@@ -192,7 +216,7 @@ a { color: var(--accent); }
   </div>
   <footer class="footer">
     <p>Always obey crossing signals.</p>
-    <div class="footer-links"><span>v0.5.15</span><a href="/api/debug">Feed diagnostics</a><a href="?demo=1">Demo</a><a href="?">Live</a><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
+    <div class="footer-links"><span>v0.5.16</span><a href="/api/debug">Feed diagnostics</a><a href="?demo=1">Demo</a><a href="?">Live</a><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
   </footer>
 </main>
 <script>
@@ -246,6 +270,35 @@ function periods(w){
  }
  return out;
 }
+// Plot the original intervals on one time axis, not the span of an overlap
+// group. A genuine estimated break remains unpainted at its exact width.
+function drawTimeline(windows,t,arrival,available){
+ const track=$('timeline'),changes=new Map(),stop=t+displayHorizon;
+ track.replaceChildren();
+ track.setAttribute('aria-disabled',String(!available));
+ if(available)for(const x of windows){
+   const start=Math.max(t,x.start),end=Math.min(stop,x.end);
+   if(end<=start)continue;
+   changes.set(start,(changes.get(start)||0)+1);
+   changes.set(end,(changes.get(end)||0)-1);
+ }
+ const pc=seconds=>seconds/displayHorizon*100+'%';
+ let previous=t,count=0,overlap=false;
+ for(const [time,change] of [...changes].sort((a,b)=>a[0]-b[0])){
+   if(count>0&&time>previous){
+     const band=node('i',null,count>1?'chart-band uncertain':'chart-band');
+     band.style.left=pc(previous-t);band.style.width=pc(time-previous);track.append(band);
+     overlap=overlap||count>1;
+   }
+   previous=time;count+=change;
+ }
+ const mark=available&&arrival!==null&&arrival>=t&&arrival<stop;
+ if(mark){
+   const n=node('b',null,'chart-arrival');n.style.left=pc(arrival-t);track.append(n);
+ }
+ $('chart-uncertain-key').classList.toggle('hidden',!overlap);
+ $('chart-arrival-key').classList.toggle('hidden',!mark);
+}
 function render(){
  const t=now(),v=travel(),a=v?t+v.minutes*60:null;
  const fresh=!!(snap&&(snap.mode==='demo'||(['live','degraded'].includes(snap.mode)&&t-snap.fetched<120)));
@@ -255,6 +308,7 @@ function render(){
  const nominal=windows.filter(x=>x.end>t).sort((a,b)=>a.start-b.start||a.end-b.end);
  const p=periods(nominal);
  const visible=p.filter(x=>x.start<t+displayHorizon);
+ drawTimeline(nominal,t,fresh?a:null,fresh||provisional);
  const breaks=p.filter(x=>x.breakBefore&&x.cycles===1).map(x=>({start:x.start-x.breakBefore,end:x.start,seconds:x.breakBefore}));
  $('updated').textContent=snap?.fetched?(snap.mode==='demo'?'Example only':`Updated ${Math.max(0,Math.floor(t-snap.fetched))}s ago`):'';
  $('arrival').textContent=v?`Arrive around ${fmt(a)} · ${v.minutes} min`:'';$('arrival').title=v?.basis||'';

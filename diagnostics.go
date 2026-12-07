@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const version = "0.5.15"
+const version = "0.5.16"
 const snapshotFresh = 120 // seconds; matches the UI
 
 // Feed observations record transport/parsing results, not confirmed source freshness.

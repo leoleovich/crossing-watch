@@ -58,7 +58,8 @@ function render(windows, now, { minutes, mode = 'live', click, select, saved, wi
     rows: elements.get('windows').children.filter(n => n.className === 'window'),
     listed: text(elements.get('windows')),
     headline: elements.get('headline').textContent,
-    detail: elements.get('explain').textContent
+    detail: elements.get('explain').textContent,
+    bands: elements.get('timeline').children.filter(n=>n.tag==='i')
   };
 }
 const windowAt = (start, end, riskEnd) => ({
@@ -81,7 +82,10 @@ test('a modeled reopening has one plain-language break label', () => {
   assert.match(v.listed,/Estimated 20-second break before this delay/);
   assert.equal(v.headline,'Delay expected now');
   assert.match(v.detail,/Estimated until/);
-  assert.doesNotMatch(html,/id="timeline"|id="overlap-key"/);
+  const seconds = p=>Math.round(Number.parseFloat(p)*18);
+  assert.deepEqual(v.bands.map(n=>[seconds(n.style.left),seconds(n.style.width)]),[[0,195],[215,215]]);
+  assert.ok(v.bands.every(n=>n.className==='chart-band'));
+  assert.equal(v.elements.get('chart-uncertain-key').classList.contains('hidden'),true);
 });
 test('an active estimated break is not advertised as open', () => {
   const second={...windowAt(215,430,490),estimatedBreakBefore:20};
@@ -99,6 +103,17 @@ test('conflicting times show no combined end, wait countdown, or unearned break'
   assert.equal(v.detail,'Reopening time uncertain.');
   assert.match(v.listed,/Reopening time uncertain/);
   assert.doesNotMatch(v.listed,/ – |second break/);
+  assert.equal(v.bands.filter(n=>n.className==='chart-band uncertain').length,2);
+  assert.equal(v.elements.get('chart-uncertain-key').classList.contains('hidden'),false);
+});
+test('the graph clips to thirty minutes and does not plot unavailable data', () => {
+  const v=render([windowAt(-40,100,140),windowAt(1700,1900,2000)],base,{minutes:8});
+  const seconds=p=>Math.round(Number.parseFloat(p)*18);
+  assert.deepEqual(v.bands.map(n=>[seconds(n.style.left),seconds(n.style.width)]),[[0,100],[1700,100]]);
+  assert.equal(v.elements.get('chart-arrival-key').classList.contains('hidden'),false);
+  const bad=render([windowAt(0,200,240)],base,{mode:'unavailable'});
+  assert.equal(bad.bands.length,0);
+  assert.equal(bad.elements.get('timeline').attributes['aria-disabled'],'true');
 });
 test('a single predicted cycle still gives an estimated wait', () => {
   const v=render([windowAt(0,195,255)],base,{minutes:1});
@@ -128,6 +143,7 @@ test('limited coverage still shows the schedule and does not give confident trip
 test('the schedule stays in the crossing card at all widths, above optional arrival settings', () => {
   const card=html.split('<section class="panel forecast"')[1].split('<details class="panel journey"')[0];
   assert.match(card, /<\/select>[\s\S]*<section class="schedule"[\s\S]*id="windows"[\s\S]*<\/section>[\s\S]*id="refresh"[\s\S]*<\/section>/);
+  assert.ok(card.indexOf('id="timeline"')<card.indexOf('id="windows"'));
   assert.doesNotMatch(html,/grid-template-areas/);
 });
 test('there is one labelled native crossing selector with five in-order options', () => {
