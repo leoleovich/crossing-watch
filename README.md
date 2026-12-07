@@ -28,6 +28,16 @@ CGO_ENABLED=0 go build -trimpath -o crossing-watch .
 
 The test suite uses synthetic train observations; CI does not need the live feed or secrets. The `deploy` branch is the pull target. CI runs tests and builds only; it does not deploy.
 
+## Pull the deployment branch
+
+```sh
+git clone --branch deploy --single-branch https://github.com/leoleovich/crossing-watch.git
+cd crossing-watch
+git pull --ff-only origin deploy  # subsequent updates
+```
+
+After pulling, rebuild the binary and restart your app service using your existing deployment procedure. CI does not touch your server.
+
 ## Privacy
 
 Home and work coordinates are saved in the user's browser. Live location is optional. The optional routed estimate sends the origin and crossing coordinates to the routing provider only after confirmation; the local estimate needs no external routing call.
