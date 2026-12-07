@@ -10,7 +10,7 @@ func TestGateCycleForecastAPI(t *testing.T) {
 	const now = int64(1000)
 	c := crossings[0]
 	windows := disruptions(c, []Train{
-		{ID: "a", Kind: "DART", ETA: 1060, Direction: "N"},
+		{ID: "a", Kind: "DART", ETA: 1086, Direction: "N"},
 		{ID: "b", Kind: "InterCity", PassThrough: true, ETA: 1120, Direction: "S"},
 		{ID: "c", Kind: "DART", ETA: 1173, Direction: "S"},
 		{ID: "d", Kind: "DART", ETA: 1200, Direction: "S"},

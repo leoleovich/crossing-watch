@@ -40,7 +40,7 @@ func TestUncertaintyDoesNotJoinCycles(t *testing.T) {
 }
 func TestOpposingPairsEvenWithExpress(t *testing.T) {
 	c := crossings[0]
-	ts := []Train{{ID: "1", Direction: "N", Kind: "DART", ETA: 1100}, {ID: "2", Direction: "S", Kind: "DART", ETA: 1180}, {ID: "3", Direction: "S", Kind: "InterCity", ETA: 1260}, {ID: "4", Direction: "N", Kind: "DART", ETA: 1300}}
+	ts := []Train{{ID: "1", Direction: "N", Kind: "DART", ETA: 1100}, {ID: "2", Direction: "S", Kind: "DART", ETA: 1180}, {ID: "3", Direction: "S", Kind: "InterCity", ETA: 1260}, {ID: "4", Direction: "N", Kind: "DART", ETA: 1294}}
 	w := disruptions(c, ts, 1000)
 	if len(w) != 3 || len(w[0].Trains) != 1 || len(w[1].Trains) != 1 || len(w[2].Trains) != 2 || w[2].Trains[0].ID != "3" {
 		t.Fatal(w)
@@ -88,16 +88,8 @@ func TestUnresolvedAdjacentCyclesDoNotCoverEarlierBreak(t *testing.T) {
 	}
 }
 
-func TestOpposingPassagesSuppressEvenNaturalGapUntilMinute(t *testing.T) {
-	c := Crossing{Lead: 1}
-	w := disruptions(c, []Train{{ID: "a", Direction: "N", ETA: 1100}, {ID: "b", Direction: "S", ETA: 1159}}, 1000)
-	if len(w) != 2 || w[1].Start != w[0].End || w[1].RiskStart > w[1].Start || w[1].EstimatedBreakBefore != 0 {
-		t.Fatal(w)
-	}
-}
-
 func TestNonstopExpressThenFollowingDART(t *testing.T) {
-	preceding := Train{ID: "1", ETA: 1040, Direction: "N", Kind: "DART"}
+	preceding := Train{ID: "1", ETA: 1066, Direction: "N", Kind: "DART"}
 	express := Train{ID: "2", ETA: 1100, Direction: "S", Kind: "Train", PassThrough: true}
 	dart := Train{ID: "3", ETA: 1150, Direction: "S", Kind: "DART"}
 	extra := Train{ID: "4", ETA: 1160, Direction: "N", Kind: "DART"}
@@ -125,7 +117,7 @@ func TestNonstopExpressThenFollowingDART(t *testing.T) {
 		t.Fatal(w)
 	}
 	dart.ETA = 1150
-	extra.ETA = 1211 // opposite from the DART, must split despite existing exception
+	extra.ETA = 1185 // opposite from the DART, must split despite existing exception
 	w = disruptions(c, []Train{dart, express, extra}, 1000)
 	if len(w) != 2 || w[0].NominalCount != 2 || w[1].EstimatedBreakBefore != 20 {
 		t.Fatal(w)
@@ -138,17 +130,17 @@ func TestNonstopExpressThenFollowingDART(t *testing.T) {
 	}
 }
 
-func TestOpposingPairRemainsTogetherAt60ButFitsReopeningAt61(t *testing.T) {
+func TestOpposingPairRemainsTogetherAt34ButFitsReopeningAt35(t *testing.T) {
 	c := crossings[0]
 	a := Train{ID: "a", ETA: 1100, Direction: "N"}
-	b := Train{ID: "b", ETA: 1160, Direction: "S"}
+	b := Train{ID: "b", ETA: 1134, Direction: "S"}
 	w := disruptions(c, []Train{a, b}, 1000)
 	if len(w) != 1 || w[0].NominalCount != 2 {
 		t.Fatal(w)
 	}
-	b.ETA = 1161
+	b.ETA = 1135
 	w = disruptions(c, []Train{a, b}, 1000)
-	if len(w) != 2 || w[1].EstimatedBreakBefore != 20 || w[0].End != 1115 || w[1].Start != 1135 ||
+	if len(w) != 2 || w[1].EstimatedBreakBefore != 20 || w[0].End != 1105 || w[1].Start != 1125 ||
 		w[0].Trains[0].ETA != a.ETA || w[1].Trains[0].ETA != b.ETA {
 		t.Fatal(w)
 	}

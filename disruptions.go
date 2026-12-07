@@ -6,11 +6,12 @@ import (
 )
 
 const (
-	releaseEstimate        = int64(45)
-	reopeningEstimate      = int64(20)
-	opposingPassageMinimum = int64(60)
-	raisingReserve         = int64(8)
-	loweringReserve        = int64(26)
+	releaseEstimate   = int64(45)
+	reopeningEstimate = int64(20)
+	raisingReserve    = int64(8)
+	loweringReserve   = int64(26)
+	opposingRaise     = int64(5)
+	opposingLower     = int64(10)
 )
 
 func opposite(a, b Train) bool {
@@ -41,17 +42,23 @@ func canJoin(w Window, tr Train, c Crossing) bool {
 	return expressThenDART(first, prev) && opposite(prev, tr) && !canFitReopening(prev, tr)
 }
 
-func canFitReopening(prev, next Train) bool {
-	delta := next.ETA - prev.ETA
-	return delta >= raisingReserve+reopeningEstimate+loweringReserve &&
-		(!opposite(prev, next) || delta > opposingPassageMinimum)
+// The opposing-train estimate assumes 5 seconds to raise and 10 to
+// lower, plus 20 fully open. Other pairs retain their more conservative
+// allowances. This is a forecast parameter, not a measured controller rule.
+func passageReserves(prev, next Train) (raise, lower int64) {
+	if opposite(prev, next) {
+		return opposingRaise, opposingLower
+	}
+	return raisingReserve, loweringReserve
 }
 
-// Fit the nominal reopening between adjacent cycles without moving train ETAs
-// or narrowing their risk envelopes. The modeled one-minute floor applies
-// only to opposing trains, with reopening possible above a minute. All trains
-// need room for raising, opening and lowering.
-// These are estimate reserves, not claims about the physical gate state.
+func canFitReopening(prev, next Train) bool {
+	raise, lower := passageReserves(prev, next)
+	return next.ETA-prev.ETA >= raise+reopeningEstimate+lower
+}
+
+// Fit a nominal reopening without moving train ETAs or narrowing their risk
+// envelopes. These reserves do not establish the physical gate state.
 func fitReopenings(ws []Window) {
 	for i := 1; i < len(ws); i++ {
 		prev, next := &ws[i-1], &ws[i]
@@ -64,7 +71,8 @@ func fitReopenings(ws []Window) {
 			next.RiskStart = min(next.RiskStart, next.Start)
 			continue
 		}
-		next.Start = min(next.Start, first.ETA-loweringReserve)
+		raise, lower := passageReserves(last, first)
+		next.Start = min(next.Start, first.ETA-lower)
 		next.RiskStart = min(next.RiskStart, next.Start)
 		gap := next.Start - prev.End
 		if gap >= reopeningEstimate {
@@ -73,7 +81,7 @@ func fitReopenings(ws []Window) {
 			}
 			continue
 		}
-		prev.End = max(last.ETA+raisingReserve, min(prev.End, first.ETA-loweringReserve-reopeningEstimate))
+		prev.End = max(last.ETA+raise, min(prev.End, first.ETA-lower-reopeningEstimate))
 		next.Start = prev.End + reopeningEstimate
 		next.EstimatedBreakBefore = reopeningEstimate
 	}
