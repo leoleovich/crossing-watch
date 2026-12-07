@@ -13,7 +13,7 @@
   --green: #09624e;
   --amber: #855107;
   --red: #a02d43;
-  --delay-band: #d38a24;
+  --delay-band: #e6a552; --pair-band: #c1adeb; --band-ink: #1d272e;
   --multi-band: #bb3650;
   --risk-band: #6e8190;
   --shadow: 0 7px 25px #183b4d0b;
@@ -69,7 +69,13 @@ label, .group-label { display: block; margin-bottom: 7px; }
   background-size: calc(100% / 3) 100%;
 }
 .chart-track[aria-disabled="true"] { background: var(--line); }
-.chart-band { position: absolute; top: 3px; bottom: 3px; background: var(--delay-band); }
+.chart-band {
+  position: absolute; top: 2px; bottom: 2px; overflow: hidden;
+  display: grid; place-items: center; background: var(--line); color: var(--band-ink);
+  font-size: .61rem; font-weight: 850; font-style: normal; line-height: 1;
+}
+.chart-band[data-trains="1"] { background: var(--delay-band); }
+.chart-band[data-trains="2"], .chart-swatch.pair { background: var(--pair-band); }
 .chart-band.uncertain {
   background: repeating-linear-gradient(135deg, var(--delay-band) 0 3px, var(--paper) 3px 6px);
 }
@@ -140,6 +146,7 @@ a { color: var(--accent); }
 .window:last-child { padding-bottom: 0; }
 .window .break-note { color: var(--sub); font-size: .78rem; padding-bottom: 4px; }
 .window .row { flex-wrap: wrap; gap: 4px 8px; }
+.window-trains { white-space: nowrap; color: var(--sub); font-size: .79rem; font-weight: 650; }
 .window .row > :first-child { color: var(--fg); font-size: .96rem; font-weight: 760; font-variant-numeric: tabular-nums; }
 .footer { margin-top: 16px; color: var(--sub); font-size: .73rem; }
 .footer-links { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; }
@@ -201,9 +208,9 @@ a { color: var(--accent); }
       <p id="explain" class="muted"></p>
       <small id="arrival" class="hidden"></small>
       <div class="chart">
-        <div id="timeline" class="chart-track" role="img" aria-disabled="true" aria-label="Road-delay forecast for the next 30 minutes. See times below. Striped areas have no clear reopening estimate. Blank areas do not indicate the barrier is open."></div>
+        <div id="timeline" class="chart-track" role="img" aria-disabled="true" aria-label="Estimated gate closures for the next 30 minutes. Numbers indicate expected trains per closure. See times below. Striped areas have no clear reopening estimate. Blank areas do not indicate the barrier is open."></div>
         <div class="chart-ticks" aria-hidden="true"><span>Now</span><span>+10 min</span><span>+20 min</span><span>+30 min</span></div>
-        <div class="chart-key"><span><i class="chart-swatch" aria-hidden="true"></i>Estimated delay</span><span id="chart-arrival-key" class="hidden"><i class="chart-swatch arrival" aria-hidden="true"></i>Your arrival</span></div>
+        <div class="chart-key"><span><i class="chart-swatch" aria-hidden="true"></i>1 train</span><span><i class="chart-swatch pair" aria-hidden="true"></i>2 trains</span><span id="chart-arrival-key" class="hidden"><i class="chart-swatch arrival" aria-hidden="true"></i>Your arrival</span></div>
         <p id="chart-note" class="chart-note hidden"></p>
       </div>
       <section class="schedule" aria-labelledby="schedule-label">
@@ -222,7 +229,7 @@ a { color: var(--accent); }
   </div>
   <footer class="footer">
     <p>Always obey crossing signals.</p>
-    <div class="footer-links"><span>v0.5.19</span><a href="/api/debug">Feed diagnostics</a><a href="?demo=1">Demo</a><a href="?">Live</a><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
+    <div class="footer-links"><span>v0.5.20</span><a href="/api/debug">Feed diagnostics</a><a href="?demo=1">Demo</a><a href="?">Live</a><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
   </footer>
 </main>
 <script>
@@ -267,12 +274,18 @@ function node(tag,text,cls){let n=document.createElement(tag);if(text)n.textCont
 const riskStart=x=>x.riskStart??x.start,riskEnd=x=>x.riskEnd??x.end;
 // If a break cannot fit, group the conflicting estimates without showing a combined end time.
 const displayHorizon=30*60;
+function trainCount(x){
+ const n=Array.isArray(x.trains)?x.trains.length:x.nominalCount;
+ return n===1||n===2?n:0;
+}
 function periods(w){
  const out=[];
  for(const x of [...w].sort((a,b)=>a.start-b.start)){
    const p=out.at(-1);
    if(p&&x.start<=p.end){p.end=Math.max(p.end,x.end);p.cycles++;}
-   else out.push({start:x.start,end:x.end,cycles:1,breakBefore:x.estimatedBreakBefore||0});
+   else {
+     out.push({start:x.start,end:x.end,cycles:1,trainCount:trainCount(x),breakBefore:x.estimatedBreakBefore||0});
+   }
  }
  return out;
 }
@@ -285,18 +298,33 @@ function drawTimeline(windows,t,arrival,available){
  if(available)for(const x of windows){
    const start=Math.max(t,x.start),end=Math.min(stop,x.end);
    if(end<=start)continue;
-   changes.set(start,(changes.get(start)||0)+1);
-   changes.set(end,(changes.get(end)||0)-1);
+   if(!changes.has(start))changes.set(start,{starts:[],ends:[]});
+   if(!changes.has(end))changes.set(end,{starts:[],ends:[]});
+   changes.get(start).starts.push(x);
+   changes.get(end).ends.push(x);
  }
  const pc=seconds=>seconds/displayHorizon*100+'%';
- let previous=t,count=0,overlap=false;
- for(const [time,change] of [...changes].sort((a,b)=>a[0]-b[0])){
-   if(count>0&&time>previous){
-     const band=node('i',null,count>1?'chart-band uncertain':'chart-band');
-     band.style.left=pc(previous-t);band.style.width=pc(time-previous);track.append(band);
-     overlap=overlap||count>1;
+ const active=new Set(),parts=[],longest=new Map();
+ let previous=t,overlap=false;
+ for(const [time,events] of [...changes].sort((a,b)=>a[0]-b[0])){
+   if(active.size>0&&time>previous){
+     const x=active.size===1?active.values().next().value:null;
+     const part={start:previous,duration:time-previous,x};
+     parts.push(part);
+     if(x&&part.duration>(longest.get(x)?.duration||0))longest.set(x,part);
+     if(!x)overlap=true;
    }
-   previous=time;count+=change;
+   for(const x of events.ends)active.delete(x);
+   for(const x of events.starts)active.add(x);
+   previous=time;
+ }
+ for(const part of parts){
+   const count=part.x?trainCount(part.x):0;
+   // Small slivers still get the color. The schedule always shows the count.
+   const label=count&&longest.get(part.x)===part&&part.duration>=90?String(count):'';
+   const band=node('i',label,part.x?'chart-band':'chart-band uncertain');
+   if(count)band.dataset.trains=String(count);
+   band.style.left=pc(part.start-t);band.style.width=pc(part.duration);track.append(band);
  }
  const mark=available&&arrival!==null&&arrival>=t&&arrival<stop;
  if(mark){
@@ -375,6 +403,7 @@ function render(){
    if(x.breakBefore&&!limited&&!provisional&&x.cycles===1)line.append(node('p',`Estimated ${x.breakBefore}-second break before this delay`,'break-note'));
    const label=x.cycles>1?`Around ${fmt(x.start)}`:`${fmt(x.start)} – ${fmt(x.end)}`;
    const row=node('div','','row');row.append(node('span',label));
+   if(x.cycles===1&&x.trainCount)row.append(node('span',x.trainCount===1?'1 train':'2 trains','window-trains'));
    line.append(row);list.append(line);
  }
 }
@@ -382,10 +411,10 @@ function synthetic(){
  const t=now(),windows={};
  for(let i=0;i<crossingList.length;i++){
    const c=crossingList[i],offset=(i-1)*35;
-   function example(start,end,estimatedBreakBefore){
-     return {start:t+start+offset,end:t+end+offset,riskStart:t+start+offset-60,riskEnd:t+end+offset+60,estimatedBreakBefore};
+   function example(start,end,nominalCount,estimatedBreakBefore){
+     return {start:t+start+offset,end:t+end+offset,riskStart:t+start+offset-60,riskEnd:t+end+offset+60,nominalCount,estimatedBreakBefore};
    }
-   windows[c.id]=[example(70,265),example(285,450,20),example(830,1025)];
+   windows[c.id]=[example(70,265,1),example(285,450,2,20),example(830,1025,1)];
  }
  return {mode:'demo',fetched:t,crossings:crossingList,windows};
 }

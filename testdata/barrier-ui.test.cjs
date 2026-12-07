@@ -107,6 +107,28 @@ test('conflicting times show no combined end, wait countdown, or unearned break'
   assert.equal(v.bands.filter(n=>n.className==='chart-band uncertain').length,2);
   assert.equal(v.elements.get('chart-note').classList.contains('hidden'),false);
 });
+test('separate cycles show just the number of trains expected', () => {
+  const one=windowAt(0,195,255);
+  const two={...windowAt(215,430,490),trains:[{direction:'N'},{direction:'S'}]};
+  const v=render([one,two],base);
+  const counts=v.rows.map(row=>row.children.at(-1).children.find(x=>x.className==='window-trains')?.textContent);
+  assert.deepEqual(counts,['1 train','2 trains']);
+  assert.deepEqual(v.bands.map(n=>[n.textContent,n.dataset.trains]),[['1','1'],['2','2']]);
+  assert.doesNotMatch(v.listed,/northbound|southbound/i);
+});
+test('overlapping cycles do not masquerade as one multi-train closure', () => {
+  const v=render([windowAt(0,195,255),windowAt(170,390,450)],base);
+  assert.equal(v.rows.length,1);
+  assert.doesNotMatch(v.listed,/\d trains?/);
+  assert.ok(v.bands.filter(n=>n.className.includes('uncertain')).every(n=>!n.textContent&&!n.dataset.trains));
+  assert.match(v.listed,/Around/);
+});
+test('a very short bar uses its color without spilling its number', () => {
+  const v=render([windowAt(0,20,90)],base);
+  assert.equal(v.bands[0].dataset.trains,'1');
+  assert.equal(v.bands[0].textContent,'');
+  assert.match(v.listed,/1 train/);
+});
 test('the graph clips to thirty minutes and does not plot unavailable data', () => {
   const v=render([windowAt(-40,100,140),windowAt(1700,1900,2000)],base,{minutes:8});
   const seconds=p=>Math.round(Number.parseFloat(p)*18);
