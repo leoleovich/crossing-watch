@@ -1,7 +1,7 @@
 # Crossing Watch
 
-[![Go 1.23+](https://img.shields.io/badge/Go-1.23%2B-00ADD8?logo=go&logoColor=white)](https://github.com/leoleovich/crossing-watch/blob/deploy/go.mod)
-[![Tests](https://github.com/leoleovich/crossing-watch/actions/workflows/ci.yml/badge.svg?branch=deploy&event=push)](https://github.com/leoleovich/crossing-watch/actions/workflows/ci.yml?query=branch%3Adeploy)
+[![Go 1.23+](https://img.shields.io/badge/Go-1.23%2B-00ADD8?logo=go&logoColor=white)](https://github.com/leoleovich/crossing-watch/blob/master/go.mod)
+[![Tests](https://github.com/leoleovich/crossing-watch/actions/workflows/ci.yml/badge.svg?branch=master&event=push)](https://github.com/leoleovich/crossing-watch/actions/workflows/ci.yml?query=branch%3Amaster)
 
 A mobile-first journey planner estimating road delays at five South Dublin DART level crossings: Lansdowne Road, Serpentine Avenue, Sandymount Avenue, Sydney Parade Avenue, and Merrion Gates.
 
@@ -26,17 +26,19 @@ node --test testdata/barrier-ui.test.cjs
 CGO_ENABLED=0 go build -trimpath -o crossing-watch .
 ```
 
-The test suite uses synthetic train observations; CI does not need the live feed or secrets. The `deploy` branch is the pull target. CI runs tests and builds only; it does not deploy.
+The test suite uses synthetic train observations; CI does not need the live feed or secrets. CI runs on `master`. It tests and builds only; it does not deploy.
 
-## Pull the deployment branch
+## Deploy on Linux
+
+For an existing systemd-managed installation, clone the repository alongside your current installation and run the deployment script as the user who owns the checkout:
 
 ```sh
-git clone --branch deploy --single-branch https://github.com/leoleovich/crossing-watch.git
+git clone --branch master --single-branch https://github.com/leoleovich/crossing-watch.git
 cd crossing-watch
-git pull --ff-only origin deploy  # subsequent updates
+./deploy
 ```
 
-After pulling, rebuild the binary and restart your app service using your existing deployment procedure. CI does not touch your server.
+Each later `./deploy` fast-forwards from `origin/master`, tests and builds, saves the previous binary, and restarts only the app service. If its local health check fails, it attempts to restore and restart the previous binary. Run as the checkout owner; the script uses sudo only for the install and restart. It requires Bash, Git, Go, curl, flock, and an existing systemd unit and binary. Override `GO_BIN`, `DEPLOY_BIN`, `DEPLOY_SERVICE`, or `DEPLOY_HEALTH_URL` if your installation uses different settings.
 
 ## Privacy
 

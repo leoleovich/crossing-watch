@@ -2,9 +2,9 @@ name: Tests
 
 on:
   push:
-    branches: [deploy]
+    branches: [master]
   pull_request:
-    branches: [deploy]
+    branches: [master]
 
 permissions:
   contents: read
@@ -31,5 +31,7 @@ jobs:
         run: go vet ./...
       - name: UI regression tests
         run: node --test testdata/barrier-ui.test.cjs
+      - name: Deployment script tests
+        run: bash testdata/deploy-test.sh
       - name: Build
         run: CGO_ENABLED=0 go build -trimpath -o crossing-watch .

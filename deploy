@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# Pull and deploy Crossing Watch on an existing systemd-managed install.
+set -Eeuo pipefail
+
+die() { printf 'deploy: %s\n' "$*" >&2; exit 1; }
+
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+root=$(git rev-parse --show-toplevel) || die "Run ./deploy from a checkout of the repo."
+cd -- "$root"
+[[ $(git symbolic-ref --quiet --short HEAD || true) == master ]] ||
+  die "This checkout must be on master."
+
+bin=${DEPLOY_BIN:-/usr/local/bin/crossing-watch}
+service=${DEPLOY_SERVICE:-crossing-watch.service}
+health=${DEPLOY_HEALTH_URL:-http://127.0.0.1:8080/health}
+go_bin=${GO_BIN:-go}
+if [[ -z ${GO_BIN:-} && -x /usr/local/go/bin/go ]]; then go_bin=/usr/local/go/bin/go; fi
+[[ $bin == /* && -f $bin && ! -L $bin ]] || die "DEPLOY_BIN must name an existing regular binary."
+[[ $service == *.service && $service != -* ]] || die "DEPLOY_SERVICE must name a systemd service."
+command -v "$go_bin" >/dev/null || die "Go 1.23+ is required; set GO_BIN if needed."
+command -v flock >/dev/null || die "flock from util-linux is required."
+command -v curl >/dev/null || die "curl is required."
+
+lock=$(git rev-parse --git-path crossing-watch-deploy.lock)
+exec {lock_fd}>"$lock"
+flock -n "$lock_fd" || die "Another deploy is running from this checkout."
+
+[[ -z $(git status --porcelain --untracked-files=no) ]] ||
+  die "Tracked files have local changes. Commit or stash them first."
+git pull --ff-only origin master
+revision=$(git rev-parse HEAD)
+[[ $revision == "$(git rev-parse FETCH_HEAD)" ]] ||
+  die "Local master has unpublished commits; refusing to deploy."
+
+work=$(mktemp -d)
+stage=''
+backup_tmp=''
+rollback=0
+admin=()
+if (( EUID != 0 )); then admin=(sudo); fi
+
+healthy() {
+  local i body
+  for (( i=1; i<=10; i++ )); do
+    if systemctl is-active --quiet "$service" &&
+       body=$(curl -fsS --noproxy '*' --max-time 2 "$health" 2>/dev/null) &&
+       [[ $body == ok ]]; then
+      return 0
+    fi
+    if (( i<10 )); then sleep 1; fi
+  done
+  return 1
+}
+
+cleanup() {
+  local code=$?
+  trap - EXIT INT TERM
+  set +e
+  if (( rollback )); then
+    printf 'Deploy failed; restoring %s.prev.\n' "$bin" >&2
+    if [[ -z $stage || ! -f $stage ]]; then
+      stage=$("${admin[@]}" mktemp "${bin}.rollback.XXXXXX")
+    fi
+    if [[ -n $stage ]] &&
+       "${admin[@]}" install -m 0755 -- "$bin.prev" "$stage" &&
+       "${admin[@]}" mv -fT -- "$stage" "$bin" &&
+       "${admin[@]}" systemctl restart "$service" &&
+       healthy; then
+      printf 'Previous version restored and healthy.\n' >&2
+    else
+      printf 'Rollback could not be verified. Check %s and keep %s.prev.\n' "$service" "$bin" >&2
+    fi
+    (( code != 0 )) || code=1
+  fi
+  if [[ -n $stage ]]; then "${admin[@]}" rm -f -- "$stage"; fi
+  if [[ -n $backup_tmp ]]; then "${admin[@]}" rm -f -- "$backup_tmp"; fi
+  rm -rf -- "$work"
+  exit "$code"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+printf 'Testing and building %s\n' "$revision"
+mkdir "$work/source"
+git archive "$revision" | tar -xf - -C "$work/source"
+(
+  cd "$work/source"
+  "$go_bin" test ./...
+  CGO_ENABLED=0 "$go_bin" build -trimpath -o "$work/crossing-watch" .
+)
+
+if (( ${#admin[@]} )); then sudo -v; fi
+systemctl show -p LoadState --value "$service" | grep -qx loaded ||
+  die "The systemd unit $service is not loaded."
+
+# Keep staging in the destination directory so replacing the binary is atomic.
+stage=$("${admin[@]}" mktemp "${bin}.new.XXXXXX")
+backup_tmp=$("${admin[@]}" mktemp "${bin}.prev.XXXXXX")
+"${admin[@]}" install -m 0755 -- "$work/crossing-watch" "$stage"
+"${admin[@]}" install -m 0755 -- "$bin" "$backup_tmp"
+"${admin[@]}" mv -fT -- "$backup_tmp" "$bin.prev"
+backup_tmp=''
+rollback=1
+"${admin[@]}" mv -fT -- "$stage" "$bin"
+stage=''
+"${admin[@]}" systemctl restart "$service"
+healthy || die "The local health check failed."
+rollback=0
+printf 'Deployed %s; %s is healthy. Previous binary: %s.prev\n' "$revision" "$service" "$bin"
