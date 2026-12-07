@@ -7,6 +7,8 @@ A mobile-first journey planner estimating road delays at five South Dublin DART 
 
 The app estimates delays from public Irish Rail passenger-train data. It does **not** observe barrier state, guarantee open gaps, or model vehicle queues. Always obey crossing signals and barriers. Check the forecast before leaving, not while driving.
 
+Choose a crossing to see the next 30 minutes without setting up a trip. **Check my arrival** is optional. **Share** sends only the app’s public address, never saved places or trip settings.
+
 ## Run locally
 
 Requirements: Go 1.23 or newer. Node.js 24 is used by the UI regression tests.

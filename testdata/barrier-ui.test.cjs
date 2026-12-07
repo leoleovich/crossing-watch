@@ -21,12 +21,12 @@ function element(tag = '') {
       toggle: (name, on) => on ? classes.add(name) : classes.delete(name)
     },
     querySelectorAll: () => [],
-    addEventListener() {},
+    addEventListener() {}, focus() {}, select() {},
     replaceChildren() { this.children.length = 0; this.textContent = ''; },
     append(...children) { this.children.push(...children); }
   };
 }
-function render(windows, now, { minutes, mode = 'live', click, select, saved, windowsByCrossing, conflicts } = {}) {
+function render(windows, now, { minutes, mode = 'live', click, select, saved, windowsByCrossing, conflicts, page = 'http://localhost/', browser = {}, fetchImpl } = {}) {
   const elements = new Map();
   const buttons = [...html.matchAll(/<button[^>]*data-(mode|origin)="([^"]+)"/g)]
     .map(([, key, value]) => {const el=element('button'); el.dataset[key]=value; return el;});
@@ -38,7 +38,8 @@ function render(windows, now, { minutes, mode = 'live', click, select, saved, wi
   const storage = new Map(saved ? [['crossingwatch.v4',JSON.stringify(saved)]] : []);
   const ctx = vm.createContext({
     localStorage: {getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},
-    document, URLSearchParams, location: { protocol: 'http:', search: '' },
+    document, URL, URLSearchParams, location: new URL(page), navigator: browser,
+    AbortController, setTimeout, clearTimeout, fetch: fetchImpl,
     Date: class extends Date { static now() { return now*1000; } },
     windows, minutes, mode, windowsByCrossing, conflicts, fetched: now
   });
@@ -53,7 +54,7 @@ function render(windows, now, { minutes, mode = 'live', click, select, saved, wi
   if (click) buttons.find(b => b.dataset[click[0]]===click[1]).onclick();
   const text = n => [n.textContent, ...n.children.map(text)].join(' ');
   return {
-    buttons, elements, initial, crossing: picker.value, saved: JSON.parse(storage.get('crossingwatch.v4')||'null'),
+    buttons, elements, ctx, initial, crossing: picker.value, saved: JSON.parse(storage.get('crossingwatch.v4')||'null'),
     rows: elements.get('windows').children.filter(n => n.className === 'window'),
     listed: text(elements.get('windows')),
     headline: elements.get('headline').textContent,
@@ -100,7 +101,7 @@ test('partial and local unresolved feeds show a warning instead of trip advice',
 });
 
 test('there is one labelled native crossing selector with five in-order options', () => {
-  assert.match(html, /<label for="crossing-select">Crossing<\/label>/);
+  assert.match(html, /<label for="crossing-select">Which crossing\?<\/label>/);
   assert.equal((html.match(/<select id="crossing-select"/g)||[]).length,1);
   assert.doesNotMatch(html,/data-crossing=/);
   const options=html.split('<select id="crossing-select"')[1].split('</select>')[0];
@@ -115,7 +116,7 @@ test('changing any crossing refreshes the forecast and saves the selection', () 
     assert.equal(v.initial,initial);
     assert.equal(v.crossing,id);
     assert.equal(v.saved.crossing,id);
-    assert.equal(v.headline,'Delay estimated now');
+    assert.equal(v.headline,'Delay expected now');
     assert.equal(v.rows.length,1);
   }
 });
@@ -124,11 +125,61 @@ test('switching crossing recalls its own manual travel time', () => {
     crossing:'serpentine',mode:'manual',minutes:{serpentine:3,merrion:9}
   }});
   assert.equal(v.elements.get('minutes').value,9);
-  assert.match(v.elements.get('arrival').textContent,/^9 min/);
+  assert.match(v.elements.get('arrival').textContent,/ · 9 min$/);
   assert.equal(v.saved.minutes.serpentine,3);
 });
 test('Manual mode shows travel time and hides the origin controls', () => {
   const v=render([],base,{click:['mode','manual']});
   assert.equal(v.elements.get('manualPanel').classList.contains('hidden'),false);
   assert.equal(v.elements.get('originPanel').classList.contains('hidden'),true);
+});
+
+
+test('first visit shows a usable crossing estimate without a trip or location permission', () => {
+  const v = render([windowAt(-20,60,120)],base);
+  assert.equal(v.headline,'Delay expected now');
+  assert.equal(v.rows.length,1);
+  assert.equal(v.elements.get('arrival').classList.contains('hidden'),true);
+  assert.equal(v.elements.get('arrival-key').classList.contains('hidden'),true);
+  assert.match(html, /<details class="panel journey" id="journey">/);
+  assert.ok(html.indexOf('id="schedule-label"')<html.indexOf('id="journey"'));
+  assert.equal(v.elements.get('minutes').value,'');
+});
+test('Share sends only the root HTTPS address, not query, fragment, or saved places', async () => {
+  const sent=[];
+  const v=render([],base,{
+    page:'https://example.test/path?lat=53.3#private',
+    browser:{share:async payload=>sent.push(payload)},
+    saved:{points:{home:{lat:53.3,lon:-6.2}}}
+  });
+  await v.elements.get('share').onclick();
+  assert.equal(JSON.stringify(sent),JSON.stringify([{title:'Crossing Watch',url:'https://example.test/'}]));
+});
+test('Share copies when native sharing is missing; cancelling does not copy', async () => {
+  const copied=[];
+  const clipboard={writeText:async value=>copied.push(value)};
+  const v=render([],base,{page:'https://example.test/?trip=local',browser:{clipboard}});
+  await v.elements.get('share').onclick();
+  assert.deepEqual(copied,['https://example.test/']);
+  assert.equal(v.elements.get('share-status').textContent,'Link copied.');
+  const cancel=render([],base,{page:'https://example.test/',browser:{clipboard,share:async()=>{throw Object.assign(new Error(),{name:'AbortError'});}}});
+  await cancel.elements.get('share').onclick();
+  assert.equal(copied.length,1);
+});
+test('Share exposes copyable text if unavailable and is hidden in demo', async () => {
+  const v=render([],base,{page:'https://example.test/extra'});
+  await v.elements.get('share').onclick();
+  assert.equal(v.elements.get('share-link').value,'https://example.test/');
+  const demo=render([],base,{page:'https://example.test/?demo=1'});
+  assert.equal(demo.elements.has('share'),false);
+});
+test('forecast fetch works with AbortController, even without AbortSignal.timeout', async () => {
+  let got;
+  const v=render([],base,{fetchImpl:async(url,options)=>{
+    got=options; return {ok:true,json:async()=>({mode:'live'})};
+  }});
+  const value=await vm.runInContext("fetchDeadline('/api/forecast',{cache:'no-store'})",v.ctx);
+  assert.equal(value.mode,'live');
+  assert.equal(got.cache,'no-store');
+  assert.ok(got.signal);
 });

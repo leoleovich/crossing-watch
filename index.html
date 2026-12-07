@@ -46,13 +46,21 @@ h1 { font-size: clamp(1.2rem, 4.6vw, 1.55rem); line-height: 1.13; letter-spacing
 h2 { font-size: 1.05rem; line-height: 1.25; letter-spacing: -.025em; }
 small, .muted { color: var(--sub); font-size: .85rem; }
 label, .group-label { display: block; margin-bottom: 7px; }
-.dashboard { display: grid; gap: 12px; grid-template-areas: "forecast" "journey" "windows"; }
+.dashboard { display: grid; gap: 12px; grid-template-areas: "forecast" "windows" "journey"; }
 .panel {
   min-width: 0; border: 1px solid var(--line); border-radius: 19px;
   background: var(--paper); padding: 16px; box-shadow: var(--shadow);
 }
 .forecast { grid-area: forecast; border-top: 3px solid var(--accent); }
-.journey { grid-area: journey; }
+.journey { grid-area: journey; margin: 0; }
+.journey > summary { min-height: 44px; display: list-item; color: var(--fg); font-size: 1.05rem; }
+.journey > summary small { display: block; font-weight: 450; margin: 3px 0 0 15px; }
+.journey[open] > summary { margin-bottom: 12px; }
+.share-actions { min-width: 0; margin-bottom: 9px; }
+.share-actions input { width: 100%; }
+.share-actions p:empty { display: none; }
+.refresh-button { margin-left: auto; }
+.forecast-tip { font-size: .75rem; margin-top: 6px; color: var(--sub); }
 .schedule { grid-area: windows; }
 .section-top { margin-bottom: 10px; align-items: baseline; }
 .section-top > * { min-width: 0; }
@@ -160,12 +168,16 @@ a { color: var(--accent); }
       <div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18V9m16 9V9M4 10h16v5H4zM7 10l3 5m2-5 3 5m2-5 3 5"/><circle cx="8.5" cy="5.5" r="1"/><circle cx="15.5" cy="5.5" r="1"/></svg></div>
       <div><p class="eyebrow">South Dublin · DART</p><h1>Crossing Watch</h1></div>
     </div>
-    <button id="refresh" class="quiet group-button" type="button"><svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M16 9a6 6 0 1 0-1.4 5m1.4-9v4h-4"/></svg>Refresh</button>
+    <button id="share" class="quiet group-button hidden" type="button"><svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 12V2m-3 3 3-3 3 3m1 3h3v10H3V8h3"/></svg>Share</button>
   </header>
+  <div id="share-actions" class="share-actions hidden">
+    <p id="share-status" class="muted" role="status"></p>
+    <input id="share-link" class="hidden" type="url" readonly aria-label="App link to copy">
+  </div>
   <div class="dashboard">
     <section class="panel forecast" aria-label="Crossing forecast">
       <div class="forecast-top">
-        <label for="crossing-select">Crossing</label>
+        <label for="crossing-select">Which crossing?</label>
         <span class="status" id="feed">Connecting…</span>
       </div>
       <select id="crossing-select" class="crossing-select">
@@ -177,33 +189,67 @@ a { color: var(--accent); }
       </select>
       <div id="headline" class="headline" aria-live="polite" aria-atomic="true">Checking trains…</div>
       <p id="explain" class="muted"></p>
-      <div class="row space metadata"><small id="arrival"></small><small id="updated"></small></div>
+      <div class="row space metadata"><small id="arrival" class="hidden"></small><small id="updated"></small><button id="refresh" class="inline-action refresh-button" type="button">Refresh</button></div>
       <div id="timeline" class="timeline" role="img" aria-label="Estimated road delays for the next 30 minutes. Gaps do not indicate verified open barriers."></div>
       <div class="ticks" aria-hidden="true"><span>Now</span><span>+10 min</span><span>+20 min</span><span>+30 min</span></div>
       <ul class="legend" aria-label="Forecast legend">
         <li><span class="swatch" aria-hidden="true"></span>Estimated delay</li>
-        <li><span class="swatch eta" aria-hidden="true"></span>Your arrival</li>
+        <li id="arrival-key" class="hidden"><span class="swatch eta" aria-hidden="true"></span>Your arrival</li>
       </ul>
-    </section>
-    <section class="panel journey" aria-labelledby="journey-label">
-      <div class="section-top"><h2 id="journey-label">Your trip</h2></div>
-      <div><p class="group-label" id="mode-label">Travel mode</p><div class="seg" id="modes" role="group" aria-labelledby="mode-label"><button data-mode="car">Car</button><button data-mode="walk">Walk</button><button data-mode="bike">Bike</button><button data-mode="manual">Manual</button></div></div>
-<div class="space hidden" id="manualPanel"><label for="minutes">TRAVEL TIME TO CROSSING</label><div class="manual-field"><input id="minutes" type="number" inputmode="numeric" min="0" max="45" step="1" placeholder="e.g. 5"><span class="muted">min</span><button id="saveMinutes">Save</button></div><div class="note" id="manualStatus" aria-live="polite">Saved separately for each crossing.</div></div>
-<div class="space" id="originPanel"><p class="group-label" id="origin-label">Leaving from</p><div class="seg" id="origins" role="group" aria-labelledby="origin-label"><button data-origin="home">Home</button><button data-origin="work">Work</button><button data-origin="current">Location</button></div><div class="row space"><small id="originStatus"></small><button class="inline-action" id="locate">Use my location</button></div><details id="settings"><summary>Location settings</summary><div class="space"><label for="lat">Coordinates (optional)</label><div class="inputrow"><input id="lat" type="number" step="any" placeholder="Latitude" aria-label="Latitude"><input id="lon" type="number" step="any" placeholder="Longitude" aria-label="Longitude"></div><div class="row space"><button id="savePoint">Save coordinates</button><button id="clearPoint" class="inline-action">Forget</button></div><p class="note">For Home or Work, use your location when there, or enter coordinates. Saved only in this browser.</p></div><div class="space"><button id="route">Get route estimate</button><p class="note">Optional: sends origin and approximate crossing coordinates to the <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS routing service</a>, which logs requests. No live traffic. Otherwise estimates stay local. © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · <a href="https://www.openstreetmap.org/">Fix the map</a>.</p></div></details></div>
+      <p class="forecast-tip">Estimates from train data, not live barrier status.</p>
     </section>
     <section class="panel schedule" aria-labelledby="schedule-label">
       <div class="section-top"><h2 id="schedule-label">Estimated road delays</h2><small>Next 30 min · Dublin time</small></div>
       <div id="windows" class="muted">Loading…</div>
     </section>
+    <details class="panel journey" id="journey">
+      <summary>Check my arrival<small>Optional. See the estimate for when you’ll reach the crossing.</small></summary>
+      <div><p class="group-label" id="mode-label">Travel mode</p><div class="seg" id="modes" role="group" aria-labelledby="mode-label"><button data-mode="car">Car</button><button data-mode="walk">Walk</button><button data-mode="bike">Bike</button><button data-mode="manual">Enter time</button></div></div>
+<div class="space hidden" id="manualPanel"><label for="minutes">TRAVEL TIME TO CROSSING</label><div class="manual-field"><input id="minutes" type="number" inputmode="numeric" min="0" max="45" step="1" placeholder="e.g. 5"><span class="muted">min</span><button id="saveMinutes">Save</button></div><div class="note" id="manualStatus" aria-live="polite">Saved separately for each crossing.</div></div>
+<div class="space" id="originPanel"><p class="group-label" id="origin-label">Leaving from</p><div class="seg" id="origins" role="group" aria-labelledby="origin-label"><button data-origin="home">Home</button><button data-origin="work">Work</button><button data-origin="current">Location</button></div><div class="row space"><small id="originStatus"></small><button class="inline-action" id="locate">Use my location</button></div><details id="settings"><summary>Location settings</summary><div class="space"><label for="lat">Coordinates (optional)</label><div class="inputrow"><input id="lat" type="number" step="any" placeholder="Latitude" aria-label="Latitude"><input id="lon" type="number" step="any" placeholder="Longitude" aria-label="Longitude"></div><div class="row space"><button id="savePoint">Save coordinates</button><button id="clearPoint" class="inline-action">Forget</button></div><p class="note">For Home or Work, use your location when there, or enter coordinates. Saved only in this browser.</p></div><div class="space"><button id="route">Get route estimate</button><p class="note">Optional: sends origin and approximate crossing coordinates to the <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS routing service</a>, which logs requests. No live traffic. Otherwise estimates stay local. © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · <a href="https://www.openstreetmap.org/">Fix the map</a>.</p></div></details></div>
+    </details>
   </div>
   <footer class="footer">
-    <p>Trip estimates use Irish Rail train data, not live barrier status. Always obey crossing signals.</p>
-    <div class="footer-links"><span>v0.5.10</span><a href="/api/debug">Feed diagnostics</a><a href="?demo=1">Demo</a><a href="?">Live</a><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
+    <p>Always obey crossing signals.</p>
+    <div class="footer-links"><span>v0.5.11</span><a href="/api/debug">Feed diagnostics</a><a href="?demo=1">Demo</a><a href="?">Live</a><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
   </footer>
 </main>
 <script>
-'use strict';const $=id=>document.getElementById(id),demo=location.protocol==='file:'||new URLSearchParams(location.search).get('demo')==='1';const crossingList=[{id:'lansdowne',name:'Lansdowne Road',lat:53.3341,lon:-6.2295},{id:'serpentine',name:'Serpentine Avenue',lat:53.33047,lon:-6.22438},{id:'sandymount',name:'Sandymount Avenue',lat:53.3282,lon:-6.2217},{id:'sydney',name:'Sydney Parade Avenue',lat:53.3211,lon:-6.2119},{id:'merrion',name:'Merrion Gates',lat:53.316411,lon:-6.204946}];const defaults=()=>({crossing:'serpentine',mode:'car',origin:'home',points:{},minutes:{}});let pref=defaults();try{const stored=localStorage.getItem('crossingwatch.v4');if(stored){const p=JSON.parse(stored);if(p)pref={...pref,...p,points:p.points||{},minutes:p.minutes||{}}}else{const old=JSON.parse(localStorage.getItem('crossingwatch.v3')||'null');if(old){pref={...pref,crossing:old.crossing,mode:old.origin==='manual'?'manual':old.mode,origin:old.origin==='manual'?'home':old.origin,points:old.points||{}};for(const c of crossingList){const candidates=[`${old.origin}:${old.mode}:${c.id}`,`manual:${old.mode}:${c.id}`,`manual:car:${c.id}`,`manual:walk:${c.id}`];for(const k of candidates){const v=old.minutes?.[k];if(Number.isFinite(v)&&v>=0&&v<=45){pref.minutes[c.id]=v;break}}}}}}catch{}if(!crossingList.some(x=>x.id===pref.crossing))pref.crossing='serpentine';if(!['car','walk','bike','manual'].includes(pref.mode))pref.mode='car';if(!['home','work','current'].includes(pref.origin))pref.origin='home';let snap=null,current=null,routeTime=null,routeKey='',lastRoute=0,request=0,locating=false;const now=()=>Date.now()/1000;const key=()=>[pref.origin,pref.mode,pref.crossing].join(':');function persist(){try{localStorage.setItem('crossingwatch.v4',JSON.stringify(pref))}catch{}}function point(){return pref.origin==='current'?current:pref.points[pref.origin]}function valid(p){return p&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180}function crossing(){return (snap?.crossings||crossingList).find(x=>x.id===pref.crossing)||crossingList[0]}function distance(a,b){const r=Math.PI/180,dlat=(b.lat-a.lat)*r,dlon=(b.lon-a.lon)*r;return 6371*2*Math.asin(Math.min(1,Math.sqrt(Math.sin(dlat/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dlon/2)**2)))}const speeds={car:18,walk:4.5,bike:15};function travel(){if(pref.mode==='manual'){const manual=pref.minutes[pref.crossing];return Number.isFinite(manual)&&manual>=0&&manual<=45?{minutes:manual,basis:'Manual travel time'}:null;}if(routeKey===key()&&routeTime!==null)return {minutes:routeTime,basis:'Routed estimate · no traffic'};const p=point();if(!valid(p))return null;const d=distance(p,crossing());return {minutes:Math.max(1,Math.ceil(d*1.35/speeds[pref.mode]*60)),basis:'Rough distance estimate · not a routed ETA'}}function selectUI(){const manual=pref.mode==='manual';$('crossing-select').value=pref.crossing;document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===pref.mode)));document.querySelectorAll('[data-origin]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.origin===pref.origin)));$('manualPanel').classList.toggle('hidden',!manual);$('originPanel').classList.toggle('hidden',manual);const p=point();$('originStatus').textContent=valid(p)?(pref.origin==='current'?'Location available for this session':'Saved on this device'):'Location not set';$('lat').value=valid(p)?p.lat.toFixed(6):'';$('lon').value=valid(p)?p.lon.toFixed(6):'';$('minutes').value=pref.minutes[pref.crossing]??'';$('manualStatus').textContent=Number.isFinite(pref.minutes[pref.crossing])?'Saved for '+crossing().name+'.':'Saved separately for each crossing.';$('route').disabled=manual||!valid(p);render()}
-function change(){routeTime=null;routeKey='';request++;persist();selectUI()}$('crossing-select').onchange=e=>{const id=e.currentTarget.value;if(crossingList.some(c=>c.id===id)&&id!==pref.crossing){pref.crossing=id;change()}};document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{pref.mode=b.dataset.mode;change();if(pref.mode!=='manual'&&pref.origin==='current'&&!current)locate()});document.querySelectorAll('[data-origin]').forEach(b=>b.onclick=()=>{pref.origin=b.dataset.origin;change();if(pref.origin==='current'&&!current)locate()});function locate(){if(locating||pref.mode==='manual')return;if(!navigator.geolocation){$('originStatus').textContent='Location unavailable; select Manual to enter travel time.';return}const target=pref.origin;locating=true;$('originStatus').textContent='Requesting location…';navigator.geolocation.getCurrentPosition(p=>{locating=false;const v={lat:p.coords.latitude,lon:p.coords.longitude};if(target==='current')current=v;else pref.points[target]=v;change()},e=>{locating=false;$('originStatus').textContent='Location unavailable: '+e.message;$('settings').open=true},{enableHighAccuracy:false,timeout:12000,maximumAge:30000})}$('locate').onclick=locate;$('savePoint').onclick=()=>{if(pref.mode==='manual')return;const p={lat:$('lat').valueAsNumber,lon:$('lon').valueAsNumber};if(!valid(p)){alert('Enter valid coordinates.');return}if(pref.origin==='current')current=p;else pref.points[pref.origin]=p;change()};$('clearPoint').onclick=()=>{if(pref.origin==='current')current=null;else delete pref.points[pref.origin];change()};$('saveMinutes').onclick=()=>{const v=$('minutes').valueAsNumber;if(!Number.isInteger(v)||v<0||v>45){$('manualStatus').textContent='Enter a whole number from 0 to 45.';return}pref.minutes[pref.crossing]=v;change()};$('minutes').addEventListener('keydown',e=>{if(e.key==='Enter')$('saveMinutes').click()});$('forget').onclick=()=>{pref=defaults();current=null;change();try{localStorage.removeItem('crossingwatch.v3')}catch{}};$('route').onclick=async()=>{if(pref.mode==='manual'||Date.now()-lastRoute<1500)return;const p=point(),c=crossing();if(!valid(p))return;if(!confirm('Send these coordinates to the external routing service?'))return;lastRoute=Date.now();const token=++request,k=key();$('route').disabled=true;$('originStatus').textContent='Calculating route…';try{const mode={walk:'foot',bike:'bike',car:'car'}[pref.mode];const u=`https://routing.openstreetmap.de/routed-${mode}/route/v1/driving/${p.lon},${p.lat};${c.lon},${c.lat}?overview=false&steps=false`;const res=await fetch(u,{signal:AbortSignal.timeout(10000)});if(!res.ok)throw Error('HTTP '+res.status);const data=await res.json();const duration=data.routes?.[0]?.duration;if(!Number.isFinite(duration))throw Error('No route');if(token!==request)return;routeTime=Math.ceil(duration/60);routeKey=k;$('originStatus').textContent='Route estimated · approximate crossing pin';render()}catch(e){if(token===request)$('originStatus').textContent='Routing unavailable; use local estimate or Manual.'}finally{if(token===request)$('route').disabled=pref.mode==='manual'||!valid(point())}};
+'use strict';const $=id=>document.getElementById(id),demo=location.protocol==='file:'||new URLSearchParams(location.search).get('demo')==='1';const crossingList=[{id:'lansdowne',name:'Lansdowne Road',lat:53.3341,lon:-6.2295},{id:'serpentine',name:'Serpentine Avenue',lat:53.33047,lon:-6.22438},{id:'sandymount',name:'Sandymount Avenue',lat:53.3282,lon:-6.2217},{id:'sydney',name:'Sydney Parade Avenue',lat:53.3211,lon:-6.2119},{id:'merrion',name:'Merrion Gates',lat:53.316411,lon:-6.204946}];const defaults=()=>({crossing:'serpentine',mode:'manual',origin:'home',points:{},minutes:{}});let pref=defaults();try{const stored=localStorage.getItem('crossingwatch.v4');if(stored){const p=JSON.parse(stored);if(p)pref={...pref,...p,points:p.points||{},minutes:p.minutes||{}}}else{const old=JSON.parse(localStorage.getItem('crossingwatch.v3')||'null');if(old){pref={...pref,crossing:old.crossing,mode:old.origin==='manual'?'manual':old.mode,origin:old.origin==='manual'?'home':old.origin,points:old.points||{}};for(const c of crossingList){const candidates=[`${old.origin}:${old.mode}:${c.id}`,`manual:${old.mode}:${c.id}`,`manual:car:${c.id}`,`manual:walk:${c.id}`];for(const k of candidates){const v=old.minutes?.[k];if(Number.isFinite(v)&&v>=0&&v<=45){pref.minutes[c.id]=v;break}}}}}}catch{}if(!crossingList.some(x=>x.id===pref.crossing))pref.crossing='serpentine';if(!['car','walk','bike','manual'].includes(pref.mode))pref.mode='car';if(!['home','work','current'].includes(pref.origin))pref.origin='home';let snap=null,current=null,routeTime=null,routeKey='',lastRoute=0,request=0,locating=false;const now=()=>Date.now()/1000;const key=()=>[pref.origin,pref.mode,pref.crossing].join(':');function persist(){try{localStorage.setItem('crossingwatch.v4',JSON.stringify(pref))}catch{}}function point(){return pref.origin==='current'?current:pref.points[pref.origin]}function valid(p){return p&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180}function crossing(){return (snap?.crossings||crossingList).find(x=>x.id===pref.crossing)||crossingList[0]}function distance(a,b){const r=Math.PI/180,dlat=(b.lat-a.lat)*r,dlon=(b.lon-a.lon)*r;return 6371*2*Math.asin(Math.min(1,Math.sqrt(Math.sin(dlat/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dlon/2)**2)))}const speeds={car:18,walk:4.5,bike:15};function travel(){if(pref.mode==='manual'){const manual=pref.minutes[pref.crossing];return Number.isFinite(manual)&&manual>=0&&manual<=45?{minutes:manual,basis:'Manual travel time'}:null;}if(routeKey===key()&&routeTime!==null)return {minutes:routeTime,basis:'Routed estimate · no traffic'};const p=point();if(!valid(p))return null;const d=distance(p,crossing());return {minutes:Math.max(1,Math.ceil(d*1.35/speeds[pref.mode]*60)),basis:'Rough distance estimate · not a routed ETA'}}function selectUI(){const manual=pref.mode==='manual';$('crossing-select').value=pref.crossing;document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===pref.mode)));document.querySelectorAll('[data-origin]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.origin===pref.origin)));$('manualPanel').classList.toggle('hidden',!manual);$('originPanel').classList.toggle('hidden',manual);const p=point();$('originStatus').textContent=valid(p)?(pref.origin==='current'?'Location available for this session':'Saved on this device'):'Location not set';$('lat').value=valid(p)?p.lat.toFixed(6):'';$('lon').value=valid(p)?p.lon.toFixed(6):'';$('minutes').value=pref.minutes[pref.crossing]??'';$('manualStatus').textContent=Number.isFinite(pref.minutes[pref.crossing])?'Saved for '+crossing().name+'.':'Saved separately for each crossing.';$('route').disabled=manual||!valid(p);render()}
+function change(){routeTime=null;routeKey='';request++;persist();selectUI()}$('crossing-select').onchange=e=>{const id=e.currentTarget.value;if(crossingList.some(c=>c.id===id)&&id!==pref.crossing){pref.crossing=id;change()}};document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{pref.mode=b.dataset.mode;change();if(pref.mode!=='manual'&&pref.origin==='current'&&!current)locate()});document.querySelectorAll('[data-origin]').forEach(b=>b.onclick=()=>{pref.origin=b.dataset.origin;change();if(pref.origin==='current'&&!current)locate()});function locate(){if(locating||pref.mode==='manual')return;if(!navigator.geolocation){$('originStatus').textContent='Location unavailable; select Manual to enter travel time.';return}const target=pref.origin;locating=true;$('originStatus').textContent='Requesting location…';navigator.geolocation.getCurrentPosition(p=>{locating=false;const v={lat:p.coords.latitude,lon:p.coords.longitude};if(target==='current')current=v;else pref.points[target]=v;change()},e=>{locating=false;$('originStatus').textContent='Location unavailable: '+e.message;$('settings').open=true},{enableHighAccuracy:false,timeout:12000,maximumAge:30000})}$('locate').onclick=locate;$('savePoint').onclick=()=>{if(pref.mode==='manual')return;const p={lat:$('lat').valueAsNumber,lon:$('lon').valueAsNumber};if(!valid(p)){alert('Enter valid coordinates.');return}if(pref.origin==='current')current=p;else pref.points[pref.origin]=p;change()};$('clearPoint').onclick=()=>{if(pref.origin==='current')current=null;else delete pref.points[pref.origin];change()};$('saveMinutes').onclick=()=>{const v=$('minutes').valueAsNumber;if(!Number.isInteger(v)||v<0||v>45){$('manualStatus').textContent='Enter a whole number from 0 to 45.';return}pref.minutes[pref.crossing]=v;change()};$('minutes').addEventListener('keydown',e=>{if(e.key==='Enter')$('saveMinutes').click()});$('forget').onclick=()=>{pref=defaults();current=null;change();try{localStorage.removeItem('crossingwatch.v3')}catch{}};$('route').onclick=async()=>{if(pref.mode==='manual'||Date.now()-lastRoute<1500)return;const p=point(),c=crossing();if(!valid(p))return;if(!confirm('Send these coordinates to the external routing service?'))return;lastRoute=Date.now();const token=++request,k=key();$('route').disabled=true;$('originStatus').textContent='Calculating route…';try{const mode={walk:'foot',bike:'bike',car:'car'}[pref.mode];const u=`https://routing.openstreetmap.de/routed-${mode}/route/v1/driving/${p.lon},${p.lat};${c.lon},${c.lat}?overview=false&steps=false`;const data=await fetchDeadline(u);const duration=data.routes?.[0]?.duration;if(!Number.isFinite(duration))throw Error('No route');if(token!==request)return;routeTime=Math.ceil(duration/60);routeKey=k;$('originStatus').textContent='Route estimated · approximate crossing pin';render()}catch(e){if(token===request)$('originStatus').textContent='Routing unavailable; use local estimate or Manual.'}finally{if(token===request)$('route').disabled=pref.mode==='manual'||!valid(point())}};
+async function fetchDeadline(url, options={}){
+ const controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),10000);
+ try{
+   const response=await fetch(url,{...options,signal:controller.signal});
+   if(!response.ok)throw Error('HTTP '+response.status);
+   return await response.json();
+ }
+ finally{clearTimeout(timer);}
+}
+function publicShareURL(place=location){
+ if(place.protocol!=='https:'||demo)return null;
+ const url=new URL('/',place.origin);
+ return url.href;
+}
+async function sharePage(){
+ const url=publicShareURL();
+ if(!url)return;
+ const panel=$('share-actions'),status=$('share-status'),field=$('share-link');
+ panel.classList.add('hidden');field.classList.add('hidden');status.textContent='';
+ if(typeof navigator.share==='function'){
+   try{await navigator.share({title:'Crossing Watch',url});return;}
+   catch(err){if(err?.name==='AbortError')return;}
+ }
+ if(typeof navigator.clipboard?.writeText==='function'){
+   try{await navigator.clipboard.writeText(url);panel.classList.remove('hidden');status.textContent='Link copied.';return;}
+   catch{}
+ }
+ panel.classList.remove('hidden');field.classList.remove('hidden');field.value=url;
+ status.textContent='Copy this link to share Crossing Watch.';
+ field.focus();field.select();
+}
+if(publicShareURL()){$('share').classList.remove('hidden');$('share').onclick=sharePage;}
 const fmt=t=>new Intl.DateTimeFormat('en-IE',{hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'Europe/Dublin'}).format(new Date(t*1000));
 const mins=t=>Math.max(0,Math.ceil(t/60));
 function node(tag,text,cls){let n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n}
@@ -239,7 +285,9 @@ function render(){
  const p=periods(windows.filter(x=>x.end>t));
  const visible=p.filter(x=>x.start<t+displayHorizon);
  $('updated').textContent=snap?.fetched?(snap.mode==='demo'?'Example only':`Updated ${Math.max(0,Math.floor(t-snap.fetched))}s ago`):'';
- $('arrival').textContent=v?`${v.minutes} min to crossing · ${fmt(a)}`:'Set travel time or location';$('arrival').title=v?.basis||'';
+ $('arrival').textContent=v?`Arrive around ${fmt(a)} · ${v.minutes} min`:'';$('arrival').title=v?.basis||'';
+ $('arrival').classList.toggle('hidden',!v);
+ $('arrival-key').classList.toggle('hidden',!(fresh&&a!==null&&a<t+displayHorizon));
  $('feed').dataset.state=provisional||limited?'partial':snap?.mode||'loading';
  $('feed').textContent=demo?'Demo':provisional||fresh&&limited?'Limited train data':fresh?'Live train data':snap?.mode==='loading'||!snap?'Connecting…':'Train data unavailable';
  const headline=$('headline'), explain=$('explain'), list=$('windows');
@@ -257,8 +305,8 @@ function render(){
    say('Timing uncertain','Some train movements can’t be resolved for this crossing.',true);
  }else if(!v){
    const next=visible[0], uncertainNow=windows.some(x=>riskStart(x)<=t&&t<riskEnd(x));
-   if(next&&next.start<=t)say('Delay estimated now',`Estimated until ${fmt(next.end)}.`,true);
-   else if(next)say(`Next estimated delay in ~${mins(next.start-t)} min`,`${fmt(next.start)}–${fmt(next.end)}`,true);
+   if(next&&next.start<=t)say('Delay expected now',`Estimated until ${fmt(next.end)}.`,true);
+   else if(next)say(`Delay expected in ~${mins(next.start-t)} min`,`${fmt(next.start)}–${fmt(next.end)}`,true);
    else if(uncertainNow)say('Timing uncertain','No current delay estimate.',true);
    else say('No delay estimated','Next 30 minutes.');
  }else if(v.minutes>45){
@@ -283,5 +331,5 @@ function render(){
  }
 }
 function synthetic(){const t=now(),windows={};for(let i=0;i<crossingList.length;i++){const c=crossingList[i],offset=(i-1)*35;const ts=[{eta:t+170+offset,direction:'S',kind:'DART'},{eta:t+280-offset,direction:'N',kind:'DART'},{eta:t+405+offset,direction:'S',kind:'InterCity'}];windows[c.id]=[{start:t+20+offset,end:t+450+offset,riskStart:t-40+offset,riskEnd:t+510+offset,trains:ts},{start:t+1030+offset,end:t+1225+offset,riskStart:t+970+offset,riskEnd:t+1285+offset,trains:[{eta:t+1180+offset,direction:'N',kind:'DART'}]}]}return {mode:'demo',fetched:t,crossings:crossingList,windows}}
-let refreshing=false;async function refresh(){if(refreshing)return;refreshing=true;try{if(demo){snap=synthetic()}else{const res=await fetch('/api/forecast',{cache:'no-store',signal:AbortSignal.timeout(10000)});if(!res.ok)throw Error('HTTP '+res.status);snap=await res.json()}}catch{snap={mode:'unavailable',windows:{}}}finally{refreshing=false;render()}}$('refresh').onclick=refresh;persist();selectUI();refresh();setInterval(()=>{if(!document.hidden){if(!demo)refresh();else render()}},15000);setInterval(()=>{if(!document.hidden)render()},1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});if(!demo&&'serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('/sw.js').catch(()=>{});
+let refreshing=false;async function refresh(){if(refreshing)return;refreshing=true;try{if(demo){snap=synthetic()}else{snap=await fetchDeadline('/api/forecast',{cache:'no-store'})}}catch{snap={mode:'unavailable',windows:{}}}finally{refreshing=false;render()}}$('refresh').onclick=refresh;persist();selectUI();refresh();setInterval(()=>{if(!document.hidden){if(!demo)refresh();else render()}},15000);setInterval(()=>{if(!document.hidden)render()},1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});if(!demo&&'serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('/sw.js').catch(()=>{});
 </script></body></html>
