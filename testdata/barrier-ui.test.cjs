@@ -36,11 +36,12 @@ function render(windows, now, { minutes, mode = 'live', click, select, saved, wi
     getElementById(id) { if(!elements.has(id)) elements.set(id, element()); return elements.get(id); }
   };
   const storage = new Map(saved ? [['crossingwatch.v4',JSON.stringify(saved)]] : []);
+  const clock={now};
   const ctx = vm.createContext({
     localStorage: {getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},
     document, URL, URLSearchParams, location: new URL(page), navigator: browser,
     AbortController, setTimeout, clearTimeout, fetch: fetchImpl,
-    Date: class extends Date { static now() { return now*1000; } },
+    Date: class extends Date { static now() { return clock.now*1000; } },
     windows, minutes, mode, windowsByCrossing, conflicts, fetched: now
   });
   vm.runInContext(methods + `
@@ -54,7 +55,7 @@ function render(windows, now, { minutes, mode = 'live', click, select, saved, wi
   if (click) buttons.find(b => b.dataset[click[0]]===click[1]).onclick();
   const text = n => [n.textContent, ...n.children.map(text)].join(' ');
   return {
-    buttons, elements, ctx, initial, crossing: picker.value, saved: JSON.parse(storage.get('crossingwatch.v4')||'null'),
+    buttons, elements, ctx, clock, initial, crossing: picker.value, saved: JSON.parse(storage.get('crossingwatch.v4')||'null'),
     rows: elements.get('windows').children.filter(n => n.className === 'window'),
     listed: text(elements.get('windows')),
     headline: elements.get('headline').textContent,
@@ -281,4 +282,48 @@ test('forecast fetch works with AbortController, even without AbortSignal.timeou
   assert.equal(value.mode,'live');
   assert.equal(got.cache,'no-store');
   assert.ok(got.signal);
+});
+test('a failed refresh keeps a fresh plot and the original timestamp, then expires it', async () => {
+  const view=render([windowAt(180,360,400)],base,{
+    fetchImpl:async()=>{throw new Error('network failure');}
+  });
+  const {ctx,clock,elements}=view;
+  clock.now+=30;
+  await vm.runInContext('refresh()',ctx);
+  assert.equal(elements.get('feed').textContent,'Reconnecting…');
+  assert.equal(elements.get('updated').textContent,'Updated 30s ago');
+  assert.equal(elements.get('timeline').children.filter(n=>n.tag==='i').length,1);
+  assert.match(elements.get('headline').textContent,/Next estimated delay/);
+
+  clock.now=base+120;
+  vm.runInContext('render()',ctx);
+  assert.equal(elements.get('feed').textContent,'Train data unavailable');
+  assert.equal(elements.get('headline').textContent,'No reliable forecast');
+  assert.equal(elements.get('timeline').children.filter(n=>n.tag==='i').length,0);
+});
+test('failed startup is unavailable, and a successful refresh clears the warning', async () => {
+  let payload;
+  const {ctx,elements}=render([],base,{mode:'loading',fetchImpl:async()=>{
+    if(!payload)throw new Error('network failure');
+    return {ok:true,json:async()=>payload};
+  }});
+  await vm.runInContext('refresh()',ctx);
+  assert.equal(elements.get('feed').textContent,'Train data unavailable');
+  payload={mode:'live',fetched:base,windows:{serpentine:[windowAt(180,360,400)]}};
+  await vm.runInContext('refresh()',ctx);
+  assert.equal(elements.get('feed').textContent,'Live train data');
+  assert.equal(elements.get('timeline').children.filter(n=>n.tag==='i').length,1);
+});
+test('a successful server response reporting unavailable replaces a cached forecast', async () => {
+  let outage=false;
+  const {ctx,elements}=render([windowAt(180,360,400)],base,{fetchImpl:async()=>{
+    if(!outage)throw new Error('network failure');
+    return {ok:true,json:async()=>({mode:'unavailable',fetched:base,windows:{}})};
+  }});
+  await vm.runInContext('refresh()',ctx);
+  assert.equal(elements.get('feed').textContent,'Reconnecting…');
+  outage=true;
+  await vm.runInContext('refresh()',ctx);
+  assert.equal(elements.get('feed').textContent,'Train data unavailable');
+  assert.equal(elements.get('timeline').children.filter(n=>n.tag==='i').length,0);
 });

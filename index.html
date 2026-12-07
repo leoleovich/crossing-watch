@@ -229,7 +229,7 @@ a { color: var(--accent); }
   </div>
   <footer class="footer">
     <p>Always obey crossing signals.</p>
-    <div class="footer-links"><span>v0.5.20</span><a href="/api/debug">Feed diagnostics</a><a href="?demo=1">Demo</a><a href="?">Live</a><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
+    <div class="footer-links"><span>v0.5.21</span><a href="/api/debug">Feed diagnostics</a><a href="?demo=1">Demo</a><a href="?">Live</a><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
   </footer>
 </main>
 <script>
@@ -338,6 +338,7 @@ function render(){
  const fresh=!!(snap&&(snap.mode==='demo'||(['live','degraded'].includes(snap.mode)&&t-snap.fetched<120)));
  const limited=!!snap?.crossingConflicts?.[pref.crossing]?.length;
  const provisional=snap?.mode==='partial'&&t-snap.fetched<120;
+ const reconnecting=refreshFailed&&(fresh||provisional);
  const windows=(snap?.windows?.[pref.crossing]||[]).filter(x=>riskEnd(x)>t);
  const nominal=windows.filter(x=>x.end>t).sort((a,b)=>a.start-b.start||a.end-b.end);
  const p=periods(nominal);
@@ -353,8 +354,8 @@ function render(){
  $('updated').textContent=snap?.fetched?(snap.mode==='demo'?'Example only':`Updated ${Math.max(0,Math.floor(t-snap.fetched))}s ago`):'';
  $('arrival').textContent=v?`Arrive around ${fmt(a)} · ${v.minutes} min`:'';$('arrival').title=v?.basis||'';
  $('arrival').classList.toggle('hidden',!v);
- $('feed').dataset.state=provisional||limited?'partial':snap?.mode||'loading';
- $('feed').textContent=demo?'Demo':provisional||fresh&&limited?'Limited train data':fresh?'Live train data':snap?.mode==='loading'||!snap?'Connecting…':'Train data unavailable';
+ $('feed').dataset.state=reconnecting||provisional||limited?'partial':snap?.mode||'loading';
+ $('feed').textContent=demo?'Demo':reconnecting?'Reconnecting…':provisional||fresh&&limited?'Limited train data':fresh?'Live train data':snap?.mode==='loading'||!snap?'Connecting…':'Train data unavailable';
  const headline=$('headline'), explain=$('explain'), list=$('windows');
  const say=(value,detail='',warn=false)=>{
    if(headline.textContent!==value)headline.textContent=value;
@@ -369,11 +370,11 @@ function render(){
      list.textContent=loading?'Loading the schedule…':'No current estimates.';return;
    }
  }
- if(limited||provisional){
+ if(limited||provisional||reconnecting){
    const next=visible[0];
-   if(v)say('Arrival timing uncertain',hasEstimates?'':'Some train times are missing.',true);
+   if(v)say('Arrival timing uncertain',hasEstimates?'':reconnecting?'Showing the last update.':'Some train times are missing.',true);
    else if(next)say(next.start<=t?'Delay possible now':`Next estimated delay: ${fmt(next.start)}`,'',true);
-   else say('Timing uncertain','Some train times are missing.',true);
+   else say('Timing uncertain',reconnecting?'Showing the last update.':'Some train times are missing.',true);
  }else if(!v){
    const next=visible[0], uncertainNow=windows.some(x=>riskStart(x)<=t&&t<riskEnd(x));
    if(next&&next.cycles>1)say(next.start<=t?'Delay expected now':`Delay expected in ~${mins(next.start-t)} min`,'',true);
@@ -395,12 +396,12 @@ function render(){
    else say('No delay estimated',`For your arrival at ${fmt(a)}.`);
  }
  if(!visible.length){
-   list.textContent=provisional||limited?'No reliable estimate.':'No delays estimated in the next 30 minutes.';
+   list.textContent=provisional||limited||reconnecting?'No reliable estimate.':'No delays estimated in the next 30 minutes.';
    return;
  }
  for(const x of visible){
    const line=node('div','','window');
-   if(x.breakBefore&&!limited&&!provisional&&x.cycles===1)line.append(node('p',`Estimated ${x.breakBefore}-second break before this delay`,'break-note'));
+   if(x.breakBefore&&!limited&&!provisional&&!reconnecting&&x.cycles===1)line.append(node('p',`Estimated ${x.breakBefore}-second break before this delay`,'break-note'));
    const label=x.cycles>1?`Around ${fmt(x.start)}`:`${fmt(x.start)} – ${fmt(x.end)}`;
    const row=node('div','','row');row.append(node('span',label));
    if(x.cycles===1&&x.trainCount)row.append(node('span',x.trainCount===1?'1 train':'2 trains','window-trains'));
@@ -418,5 +419,22 @@ function synthetic(){
  }
  return {mode:'demo',fetched:t,crossings:crossingList,windows};
 }
-let refreshing=false;async function refresh(){if(refreshing)return;refreshing=true;try{if(demo){snap=synthetic()}else{snap=await fetchDeadline('/api/forecast',{cache:'no-store'})}}catch{snap={mode:'unavailable',windows:{}}}finally{refreshing=false;render()}}$('refresh').onclick=refresh;persist();selectUI();refresh();setInterval(()=>{if(!document.hidden){if(!demo)refresh();else render()}},15000);setInterval(()=>{if(!document.hidden)render()},1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});if(!demo&&'serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('/sw.js').catch(()=>{});
+let refreshing=false,refreshFailed=false;
+async function refresh(){
+ if(refreshing)return;
+ refreshing=true;
+ try{
+   snap=demo?synthetic():await fetchDeadline('/api/forecast',{cache:'no-store'});
+   refreshFailed=false;
+ }catch{
+   refreshFailed=true;
+   // A transport failure does not invalidate a still-fresh forecast.
+   // render() keeps enforcing the original snapshot's freshness limit.
+   if(!snap||snap.mode==='loading')snap={mode:'unavailable',windows:{}};
+ }finally{
+   refreshing=false;
+   render();
+ }
+}
+$('refresh').onclick=refresh;persist();selectUI();refresh();setInterval(()=>{if(!document.hidden){if(!demo)refresh();else render()}},15000);setInterval(()=>{if(!document.hidden)render()},1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});if(!demo&&'serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('/sw.js').catch(()=>{});
 </script></body></html>
