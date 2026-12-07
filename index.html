@@ -13,7 +13,7 @@
   --green: #09624e;
   --amber: #855107;
   --red: #a02d43;
-  --single-band: #d38a24;
+  --delay-band: #d38a24;
   --multi-band: #bb3650;
   --risk-band: #6e8190;
   --shadow: 0 7px 25px #183b4d0b;
@@ -103,16 +103,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   background-size: calc(100% / 3) 100%;
 }
 .timeline.unknown { background-color: var(--line); }
-.timeline i { position: absolute; top: 0; height: 12px; background: var(--single-band); }
-.timeline i.multi { background: var(--multi-band); }
-.timeline i.risk { top: 15px; height: 4px; background: var(--risk-band); }
+.timeline i { position: absolute; top: 0; height: 100%; background: var(--delay-band); }
 .timeline b { position: absolute; height: 100%; width: 3px; background: var(--fg); z-index: 2; }
 .ticks { display: flex; justify-content: space-between; margin-top: 4px; color: var(--sub); font-size: .7rem; font-variant-numeric: tabular-nums; }
 .legend { display: flex; gap: 5px 12px; flex-wrap: wrap; list-style: none; padding: 0; margin: 9px 0 0; color: var(--sub); font-size: .7rem; }
 .legend li { display: inline-flex; gap: 5px; align-items: center; }
-.swatch { display: inline-block; width: 12px; height: 6px; border-radius: 2px; background: var(--single-band); }
-.swatch.multi { background: var(--multi-band); }
-.swatch.risk { height: 3px; background: var(--risk-band); }
+.swatch { display: inline-block; width: 12px; height: 6px; border-radius: 2px; background: var(--delay-band); }
 .swatch.eta { width: 3px; height: 10px; background: var(--fg); }
 .manual-field, .inputrow { display: flex; align-items: center; gap: 8px; }
 .manual-field input { width: 100%; max-width: 120px; }
@@ -130,7 +126,6 @@ a { color: var(--accent); }
 .window:last-child { padding-bottom: 0; }
 .window .row { flex-wrap: wrap; gap: 4px 8px; }
 .window .row > :first-child { color: var(--fg); font-size: .96rem; font-weight: 760; font-variant-numeric: tabular-nums; }
-.count { padding: 3px 7px; background: var(--soft); border-radius: 999px; font-size: .73rem; font-weight: 725; }
 .footer { margin-top: 16px; color: var(--sub); font-size: .73rem; }
 .footer-links { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; }
 .footer-links a { display: inline-flex; align-items: center; min-height: 44px; }
@@ -153,7 +148,7 @@ a { color: var(--accent); }
   :root {
     --bg: #101c24; --paper: #172832; --fg: #eef5f8; --sub: #aec2cd; --line: #35515f;
     --soft: #213b4a; --accent: #99e0dd; --on-accent: #102c35; --accent-soft: #244650;
-    --green: #9be0c1; --amber: #ffd18f; --red: #ffafbc; --single-band: #e9a44d;
+    --green: #9be0c1; --amber: #ffd18f; --red: #ffafbc; --delay-band: #e9a44d;
     --multi-band: #f1738c; --risk-band: #adc1d0; --shadow: 0 7px 25px #0002;
   }
 }
@@ -183,12 +178,10 @@ a { color: var(--accent); }
       <div id="headline" class="headline" aria-live="polite" aria-atomic="true">Checking trains…</div>
       <p id="explain" class="muted"></p>
       <div class="row space metadata"><small id="arrival"></small><small id="updated"></small></div>
-      <div id="timeline" class="timeline" role="img" aria-label="Estimated disruptions for the next 30 minutes"></div>
+      <div id="timeline" class="timeline" role="img" aria-label="Estimated road delays for the next 30 minutes. Gaps do not indicate verified open barriers."></div>
       <div class="ticks" aria-hidden="true"><span>Now</span><span>+10 min</span><span>+20 min</span><span>+30 min</span></div>
       <ul class="legend" aria-label="Forecast legend">
-        <li><span class="swatch" aria-hidden="true"></span>Single train</li>
-        <li><span class="swatch multi" aria-hidden="true"></span>Multiple trains</li>
-        <li><span class="swatch risk" aria-hidden="true"></span>Timing uncertainty</li>
+        <li><span class="swatch" aria-hidden="true"></span>Estimated delay</li>
         <li><span class="swatch eta" aria-hidden="true"></span>Your arrival</li>
       </ul>
     </section>
@@ -199,13 +192,13 @@ a { color: var(--accent); }
 <div class="space" id="originPanel"><p class="group-label" id="origin-label">Leaving from</p><div class="seg" id="origins" role="group" aria-labelledby="origin-label"><button data-origin="home">Home</button><button data-origin="work">Work</button><button data-origin="current">Location</button></div><div class="row space"><small id="originStatus"></small><button class="inline-action" id="locate">Use my location</button></div><details id="settings"><summary>Location settings</summary><div class="space"><label for="lat">Coordinates (optional)</label><div class="inputrow"><input id="lat" type="number" step="any" placeholder="Latitude" aria-label="Latitude"><input id="lon" type="number" step="any" placeholder="Longitude" aria-label="Longitude"></div><div class="row space"><button id="savePoint">Save coordinates</button><button id="clearPoint" class="inline-action">Forget</button></div><p class="note">For Home or Work, use your location when there, or enter coordinates. Saved only in this browser.</p></div><div class="space"><button id="route">Get route estimate</button><p class="note">Optional: sends origin and approximate crossing coordinates to the <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS routing service</a>, which logs requests. No live traffic. Otherwise estimates stay local. © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · <a href="https://www.openstreetmap.org/">Fix the map</a>.</p></div></details></div>
     </section>
     <section class="panel schedule" aria-labelledby="schedule-label">
-      <div class="section-top"><h2 id="schedule-label">Estimated road delays</h2><small>Dublin time</small></div>
+      <div class="section-top"><h2 id="schedule-label">Estimated road delays</h2><small>Next 30 min · Dublin time</small></div>
       <div id="windows" class="muted">Loading…</div>
     </section>
   </div>
   <footer class="footer">
-    <p>Forecasts use Irish Rail passenger train data, not barrier sensors. A gap is not an observed opening. Overlapping estimates can hide brief openings. Multi-train groupings use assumptions, not confirmed controller settings. Vehicle queues are not modelled. Always obey the crossing signals and barriers. Check before leaving, not while driving.</p>
-    <div class="footer-links"><span>v0.5.9</span><a href="/api/debug">Feed diagnostics</a><a href="?demo=1">Demo</a><a href="?">Live</a><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
+    <p>Trip estimates use Irish Rail train data, not live barrier status. Always obey crossing signals.</p>
+    <div class="footer-links"><span>v0.5.10</span><a href="/api/debug">Feed diagnostics</a><a href="?demo=1">Demo</a><a href="?">Live</a><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
   </footer>
 </main>
 <script>
@@ -217,69 +210,76 @@ function node(tag,text,cls){let n=document.createElement(tag);if(text)n.textCont
 const riskStart=x=>x.riskStart??x.start,riskEnd=x=>x.riskEnd??x.end;
 // Overlapping nominal cycles are an estimated road disruption, not one
 // barrier closure. Preserve the individual cycle counts and all trains.
-function periods(w){const out=[];for(const x of [...w].sort((a,b)=>a.start-b.start)){const p=out.at(-1);if(p&&x.start<=p.end){p.end=Math.max(p.end,x.end);p.cycles.push(x)}else out.push({start:x.start,end:x.end,cycles:[x]})}return out}
-function drawWindows(w,t,arrival,unknown){
+const displayHorizon=30*60;
+function periods(w){
+ const out=[];
+ for(const x of [...w].sort((a,b)=>a.start-b.start)){
+   const p=out.at(-1);
+   if(p&&x.start<=p.end)p.end=Math.max(p.end,x.end);
+   else out.push({start:x.start,end:x.end});
+ }
+ return out;
+}
+function drawWindows(periods,t,arrival,unknown){
  const tl=$('timeline');tl.replaceChildren();tl.classList.toggle('unknown',unknown);
- function band(a,b,cls){a=Math.max(0,(a-t)/1800*100);b=Math.min(100,(b-t)/1800*100);if(b<=a)return;const n=node('i','',cls);n.style.left=a+'%';n.style.width=(b-a)+'%';tl.append(n)}
- // A separate, narrow uncertainty track prevents overlapping risk envelopes
- // from painting the entire main forecast as if a closure were predicted.
- for(const x of w)band(riskStart(x),riskEnd(x),'risk');
- for(const x of w.filter(x=>x.trains.length===1))band(x.start,x.end,'');
- for(const x of w.filter(x=>x.trains.length>1))band(x.start,x.end,'multi');
- if(arrival!==null&&arrival>=t&&arrival<t+1800){const n=node('b');n.style.left=((arrival-t)/1800*100)+'%';tl.append(n)}
+ const percent=time=>(time-t)/displayHorizon*100;
+ for(const x of periods){
+   const left=Math.max(0,percent(x.start)),right=Math.min(100,percent(x.end));
+   if(right<=left)continue;
+   const n=node('i');n.style.left=left+'%';n.style.width=(right-left)+'%';tl.append(n);
+ }
+ if(arrival!==null&&arrival>=t&&arrival<t+displayHorizon){const n=node('b');n.style.left=percent(arrival)+'%';tl.append(n)}
 }
 function render(){
  const t=now(),v=travel(),a=v?t+v.minutes*60:null;
  const fresh=!!(snap&&(snap.mode==='demo'||(['live','degraded'].includes(snap.mode)&&t-snap.fetched<120)));
- const conflicts=snap?.crossingConflicts?.[pref.crossing]||[];
+ const limited=!!snap?.crossingConflicts?.[pref.crossing]?.length;
  const provisional=snap?.mode==='partial'&&t-snap.fetched<120;
- const limited=!!conflicts.length;
- const w=(snap?.windows?.[pref.crossing]||[]).filter(x=>riskEnd(x)>t).sort((a,b)=>a.start-b.start);
- const nominal=w.filter(x=>x.end>t), riskOnly=w.filter(x=>x.end<=t), p=periods(nominal);
+ const windows=(snap?.windows?.[pref.crossing]||[]).filter(x=>riskEnd(x)>t);
+ const p=periods(windows.filter(x=>x.end>t));
+ const visible=p.filter(x=>x.start<t+displayHorizon);
  $('updated').textContent=snap?.fetched?(snap.mode==='demo'?'Example only':`Updated ${Math.max(0,Math.floor(t-snap.fetched))}s ago`):'';
  $('arrival').textContent=v?`${v.minutes} min to crossing · ${fmt(a)}`:'Set travel time or location';$('arrival').title=v?.basis||'';
- $('feed').dataset.state=snap?.mode||'loading';
- $('feed').textContent=demo?'Demo · synthetic trains':fresh?'Live train feed · estimated':provisional?'Incomplete train feed':snap?.mode==='loading'||!snap?'Connecting…':'Train feed unavailable or stale';
- const openGroups=new Set([...$('windows').querySelectorAll('details[open]')].map(x=>x.dataset.group));
- const headline=$('headline');
- const say=value=>{if(headline.textContent!==value)headline.textContent=value;};
- $('headline').className='headline';$('windows').replaceChildren();
- drawWindows(fresh||provisional?w:[],t,fresh?a:null,!fresh||conflicts.length>0);
- if(!fresh){say('No reliable forecast');$('explain').textContent=provisional&&snap.reasons?.length?snap.reasons.map(r=>r.message+(r.count?' ('+r.count+')':'')).join(' · ')+'. No departure advice.':'No departure advice while the feed is missing or stale.';if(!provisional){$('windows').textContent='Awaiting primary train feeds.';return}}
- else if(!v){
-   const next=p[0], uncertainNow=w.some(x=>riskStart(x)<=t&&t<riskEnd(x));
-   const nominalNow=next&&next.start<=t;
-   say(nominalNow?'Disruption predicted now':uncertainNow?'Timing uncertain now':next?`Next disruption in ~${mins(next.start-t)} min`:limited?'No timed disruption estimate':'No disruption predicted');
-   $('headline').classList.add(next||uncertainNow||limited?'amber':'green');
-   $('explain').textContent=(next?`Estimated ${fmt(next.start)}–${fmt(next.end)}. `:uncertainNow?'No active nominal estimate; timing risk remains. ':'')+'Set your starting point for a journey estimate.';
- }else if(v.minutes>45){say('Outside forecast range');$('explain').textContent=v.basis+' · choose a nearer start or check later.'}
- else {
-   const buffer=v.basis.startsWith('Rough')?120:60;
-   const hit=w.filter(x=>riskStart(x)<=a+buffer&&riskEnd(x)>=a-buffer);
+ $('feed').dataset.state=provisional||limited?'partial':snap?.mode||'loading';
+ $('feed').textContent=demo?'Demo':provisional||fresh&&limited?'Limited train data':fresh?'Live train data':snap?.mode==='loading'||!snap?'Connecting…':'Train data unavailable';
+ const headline=$('headline'), explain=$('explain'), list=$('windows');
+ const say=(value,detail='',warn=false)=>{
+   if(headline.textContent!==value)headline.textContent=value;
+   headline.classList.toggle('amber',warn);
+   explain.textContent=detail;
+ };
+ list.replaceChildren();
+ drawWindows(fresh||provisional?visible:[],t,fresh?a:null,!fresh||limited);
+ if(!fresh){
+   say('No reliable forecast',provisional?'Some train data is missing.':'Waiting for current train data.',true);
+   if(!provisional){list.textContent='No current estimates.';return}
+ }else if(limited){
+   say('Timing uncertain','Some train movements can’t be resolved for this crossing.',true);
+ }else if(!v){
+   const next=visible[0], uncertainNow=windows.some(x=>riskStart(x)<=t&&t<riskEnd(x));
+   if(next&&next.start<=t)say('Delay estimated now',`Estimated until ${fmt(next.end)}.`,true);
+   else if(next)say(`Next estimated delay in ~${mins(next.start-t)} min`,`${fmt(next.start)}–${fmt(next.end)}`,true);
+   else if(uncertainNow)say('Timing uncertain','No current delay estimate.',true);
+   else say('No delay estimated','Next 30 minutes.');
+ }else if(v.minutes>45){
+   say('Outside forecast range','Check again closer to your arrival.');
+ }else {
    const core=p.find(x=>x.start<=a&&a<x.end);
-   if(core){const wait=mins(core.end-a);say(wait?`Possible wait ~${wait} min`:'Possible delay');$('headline').classList.add('amber');$('explain').textContent=`Nominal estimate at ${fmt(a)}${core.cycles.length>1?` · ${core.cycles.length} overlapping cycle estimates`:''}. Reopening time uncertain. ${v.basis}.`;}
-   else if(hit.length){say('Possible delay');$('headline').classList.add('amber');$('explain').textContent=`Your arrival at ${fmt(a)} overlaps timing uncertainty. ${v.basis}.`;}
-   else {say(limited?'No modelled delay · uncertain':'Low predicted delay');$('headline').classList.add(limited?'amber':'green');$('explain').textContent=`No modelled disruption at ${fmt(a)}. ${v.basis}.`;}
+   const buffer=v.basis.startsWith('Rough')?120:60;
+   const uncertain=windows.some(x=>riskStart(x)<=a+buffer&&riskEnd(x)>a-buffer);
+   if(core)say(`Possible wait ~${mins(core.end-a)} min`,`Estimated at ${fmt(a)}.`,true);
+   else if(uncertain)say('Timing uncertain',`A delay is possible around ${fmt(a)}.`,true);
+   else say('No delay estimated',`For your arrival at ${fmt(a)}.`);
  }
- if(fresh&&conflicts.length){$('headline').classList.remove('green');$('headline').classList.add('amber');$('explain').textContent+=` ${conflicts.length} unresolved train${conflicts.length===1?'':'s'} on this crossing's route. Timing is provisional; no departure recommendation.`;}
- if(fresh&&snap?.mode==='degraded'&&!conflicts.length){$('explain').textContent+=' Some train details are pending; timing may change.';}
- if(!w.length){$('windows').textContent=provisional?'Incomplete feed · no usable estimates.':conflicts.length?'No timed estimates for unresolved trains.':'No predicted disruptions in the current forecast.';return}
- if(provisional)$('windows').append(node('p','Incomplete feed · provisional estimates.','note'));
- function describe(x){return x.trains.map(y=>`${y.direction==='N'?'Northbound':'Southbound'} ${y.kind} ${fmt(y.eta)}${y.basis?.includes('overdue')?' (departure overdue)':y.basis?.includes('Conflicting')?' (provisional)':y.basis?.includes('equal ETAs')?' (ordering uncertain)':''}`).join(' · ')}
- for(const group of p){
-   const line=node('div','','window'),row=node('div','','row'),n=Math.max(...group.cycles.map(x=>x.trains.length));
-   const label=group.cycles.length>1?`${group.cycles.length} overlapping estimates`:`${n} train${n===1?'':'s'}${n===3?' possible':''}`;
-   row.append(node('span',`${fmt(group.start)} – ${fmt(group.end)}`),node('span',label,n>=2?'red count':'amber count'));line.append(row);
-   if(group.cycles.length>1){line.append(node('div',`Up to ${n} train${n===1?'':'s'} per estimated cycle. Brief openings unknown.`,'note'));}
-   const detail=node('details');detail.dataset.group=pref.crossing+':'+group.start;detail.open=openGroups.has(detail.dataset.group);detail.append(node('summary',group.cycles.length>1?'Train and cycle details':'Timing uncertainty'));
-   for(const x of group.cycles){if(group.cycles.length>1)detail.append(node('div',`${fmt(x.start)}–${fmt(x.end)} · ${describe(x)}`,'note'));if(riskStart(x)<x.start||riskEnd(x)>x.end)detail.append(node('div',`Timing uncertainty: ${fmt(riskStart(x))} – ${fmt(riskEnd(x))}`,'note'));}
-   // Single cycles retain the useful train description without a tap.
-   if(group.cycles.length===1)line.append(node('div',describe(group.cycles[0]),'note'));
-   line.append(detail);$('windows').append(line);
+ if(!visible.length){
+   list.textContent=provisional||limited?'No reliable estimate.':'No delays estimated in the next 30 minutes.';
+   return;
  }
- if(riskOnly.length){
-   const end=Math.max(...riskOnly.map(riskEnd));
-   $('windows').append(node('p',`Earlier estimates ended. Timing uncertainty remains until ~${fmt(end)}; this is not a reopening prediction.`,'note'));
+ if(provisional||limited)list.append(node('p','Timing may change.','note'));
+ for(const x of visible){
+   const label=x.start<=t?`Now – ${fmt(x.end)}`:`${fmt(x.start)} – ${fmt(x.end)}`;
+   const line=node('div','','window');
+   const row=node('div','','row');row.append(node('span',label));line.append(row);list.append(line);
  }
 }
 function synthetic(){const t=now(),windows={};for(let i=0;i<crossingList.length;i++){const c=crossingList[i],offset=(i-1)*35;const ts=[{eta:t+170+offset,direction:'S',kind:'DART'},{eta:t+280-offset,direction:'N',kind:'DART'},{eta:t+405+offset,direction:'S',kind:'InterCity'}];windows[c.id]=[{start:t+20+offset,end:t+450+offset,riskStart:t-40+offset,riskEnd:t+510+offset,trains:ts},{start:t+1030+offset,end:t+1225+offset,riskStart:t+970+offset,riskEnd:t+1285+offset,trains:[{eta:t+1180+offset,direction:'N',kind:'DART'}]}]}return {mode:'demo',fetched:t,crossings:crossingList,windows}}
