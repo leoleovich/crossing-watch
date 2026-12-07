@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#edf2f5" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#101c24" media="(prefers-color-scheme: dark)"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48"><link rel="icon" type="image/svg+xml" href="/icon.svg" sizes="any"><link rel="apple-touch-icon" href="/icon.png"><title>Crossing Watch</title><style>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#edf2f5" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#101c24" media="(prefers-color-scheme: dark)"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="/manifest.webmanifest?v=train"><link rel="icon" href="/favicon.ico?v=train" sizes="16x16 32x32 48x48"><link rel="icon" type="image/svg+xml" href="/icon.svg?v=train" sizes="any"><link rel="apple-touch-icon" href="/icon.png?v=train"><title>Crossing Watch</title><style>
 :root {
   color-scheme: light dark;
   --bg: #edf2f5;
@@ -36,7 +36,7 @@ header { margin-bottom: 11px; }
   display: grid; place-items: center; flex: 0 0 42px; height: 42px; border-radius: 13px;
   color: var(--on-accent); background: var(--accent);
 }
-.brand-mark svg { width: 24px; height: 24px; }
+.brand-mark svg { width: 30px; height: 30px; }
 .eyebrow, .status, label, .group-label {
   color: var(--sub); font-size: .69rem; line-height: 1.35; font-weight: 750;
   letter-spacing: .09em; text-transform: uppercase;
@@ -170,7 +170,12 @@ a { color: var(--accent); }
 <main>
   <header>
     <div class="brand">
-      <div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18V9m16 9V9M4 10h16v5H4zM7 10l3 5m2-5 3 5m2-5 3 5"/><circle cx="8.5" cy="5.5" r="1"/><circle cx="15.5" cy="5.5" r="1"/></svg></div>
+      <div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M15 35 10 42m23-7 5 7" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+  <rect x="10" y="6" width="28" height="31" rx="7" fill="#fff"/>
+  <rect x="14" y="12" width="20" height="11" rx="2.5" fill="#075d66"/>
+  <circle cx="17.5" cy="30" r="2.5" fill="#075d66"/>
+  <circle cx="30.5" cy="30" r="2.5" fill="#075d66"/>
+</svg></div>
       <div><p class="eyebrow">South Dublin · DART</p><h1>Crossing Watch</h1></div>
     </div>
     <button id="share" class="quiet group-button hidden" type="button"><svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 12V2m-3 3 3-3 3 3m1 3h3v10H3V8h3"/></svg>Share</button>
@@ -217,7 +222,7 @@ a { color: var(--accent); }
   </div>
   <footer class="footer">
     <p>Always obey crossing signals.</p>
-    <div class="footer-links"><span>v0.5.18</span><a href="/api/debug">Feed diagnostics</a><a href="?demo=1">Demo</a><a href="?">Live</a><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
+    <div class="footer-links"><span>v0.5.19</span><a href="/api/debug">Feed diagnostics</a><a href="?demo=1">Demo</a><a href="?">Live</a><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
   </footer>
 </main>
 <script>

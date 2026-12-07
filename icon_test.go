@@ -25,7 +25,7 @@ func TestBrowserIcons(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
-	for _, link := range []string{`rel="icon" href="/favicon.ico"`, `type="image/svg+xml" href="/icon.svg"`, `rel="apple-touch-icon" href="/icon.png"`} {
+	for _, link := range []string{`rel="icon" href="/favicon.ico?v=train"`, `type="image/svg+xml" href="/icon.svg?v=train"`, `rel="apple-touch-icon" href="/icon.png?v=train"`} {
 		if !strings.Contains(w.Body.String(), link) {
 			t.Errorf("missing %s", link)
 		}
