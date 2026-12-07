@@ -1,0 +1,274 @@
+package main
+
+import (
+	"context"
+	"encoding/xml"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const apiRoot = "https://api.irishrail.ie/realtime/realtime.asmx/"
+
+func pollInterval() time.Duration {
+	if n, e := strconv.Atoi(os.Getenv("POLL_SECONDS")); e == nil && n >= 30 && n <= 120 {
+		return time.Duration(n) * time.Second
+	}
+	return 45 * time.Second
+}
+func detailBudget() int {
+	if n, e := strconv.Atoi(os.Getenv("MOVEMENT_BUDGET")); e == nil && n >= 1 && n <= 24 {
+		return n
+	}
+	return 12
+}
+func xmlFetch(ctx context.Context, endpoint string, params url.Values) ([]byte, error) {
+	req, e := http.NewRequestWithContext(ctx, "GET", apiRoot+endpoint+"?"+params.Encode(), nil)
+	if e != nil {
+		return nil, e
+	}
+	req.Header.Set("User-Agent", "CrossingWatch/0.5 personal journey planner")
+	r, e := client.Do(req)
+	if e != nil {
+		return nil, e
+	}
+	defer r.Body.Close()
+	if r.StatusCode != 200 {
+		return nil, fmt.Errorf("HTTP %d", r.StatusCode)
+	}
+	data, e := io.ReadAll(io.LimitReader(r.Body, (2<<20)+1))
+	if len(data) > 2<<20 {
+		return nil, fmt.Errorf("response too large")
+	}
+	return data, e
+}
+
+type Current struct {
+	Code      string `xml:"TrainCode"`
+	Date      string `xml:"TrainDate"`
+	Status    string `xml:"TrainStatus"`
+	Latitude  string `xml:"TrainLatitude"`
+	Longitude string `xml:"TrainLongitude"`
+	Message   string `xml:"PublicMessage"`
+	Direction string `xml:"Direction"`
+}
+type currentXML struct {
+	XMLName xml.Name  `xml:"ArrayOfObjTrainPositions"`
+	Rows    []Current `xml:"objTrainPositions"`
+}
+
+func fetchCurrent(ctx context.Context) ([]Current, error) {
+	data, e := xmlFetch(ctx, "getCurrentTrainsXML", nil)
+	if e != nil {
+		return nil, e
+	}
+	var x currentXML
+	e = xml.Unmarshal(data, &x)
+	return x.Rows, e
+}
+func (t *Tracker) ingestCurrent(rows []Current, now int64) {
+	for _, r := range rows {
+		if r.Code == "" {
+			continue
+		}
+		id := trainID(r.Code, r.Date, now)
+		x := t.Trains[id]
+		lat, e1 := strconv.ParseFloat(r.Latitude, 64)
+		lon, e2 := strconv.ParseFloat(r.Longitude, 64)
+		near := e1 == nil && e2 == nil && lat >= 53.28 && lat <= 53.39 && lon >= -6.31 && lon <= -6.10
+		if x == nil {
+			if !near || direction(r.Direction) == "" {
+				continue
+			}
+			x = t.get(r.Code, r.Date, now)
+			if x == nil {
+				continue
+			}
+		}
+		if !near && (x.LastBoard == 0 || now-x.LastBoard > boardFresh) {
+			continue
+		}
+		x.LastCurrent = now
+		x.LastSeen = now
+		x.CurrentStatus = r.Status
+		x.CurrentMessage = r.Message
+		if d := direction(r.Direction); d != "" && x.Direction == "" {
+			x.Direction = d
+		}
+		if e1 == nil && e2 == nil {
+			x.ReportedLat = lat
+			x.ReportedLon = lon
+		}
+	}
+}
+
+type movementXML struct {
+	XMLName xml.Name      `xml:"ArrayOfObjTrainMovements"`
+	Rows    []movementRow `xml:"objTrainMovements"`
+}
+type movementRow struct {
+	Code     string `xml:"TrainCode"`
+	Date     string `xml:"TrainDate"`
+	Location string `xml:"LocationCode"`
+	Order    string `xml:"LocationOrder"`
+	Kind     string `xml:"LocationType"`
+	EA       string `xml:"ExpectedArrival"`
+	ED       string `xml:"ExpectedDeparture"`
+	SA       string `xml:"ScheduledArrival"`
+	SD       string `xml:"ScheduledDeparture"`
+	A        string `xml:"Arrival"`
+	D        string `xml:"Departure"`
+}
+
+func parseMovements(data []byte, x *TrackedTrain, now int64) ([]Stop, error) {
+	var m movementXML
+	if e := xml.Unmarshal(data, &m); e != nil {
+		return nil, e
+	}
+	out := []Stop{}
+	for _, r := range m.Rows {
+		if r.Code != "" && trainID(r.Code, r.Date, now) != x.ID {
+			return nil, fmt.Errorf("movement service mismatch")
+		}
+		k := strings.ToUpper(strings.TrimSpace(r.Location))
+		if _, ok := stations[k]; !ok {
+			continue
+		}
+		order, e := strconv.Atoi(r.Order)
+		if e != nil {
+			continue
+		}
+		ref := time.Unix(now, 0)
+		if b, ok := x.Board[k]; ok && b.A > 0 {
+			ref = time.Unix(b.A, 0)
+		}
+		s := Stop{Code: k, Order: order, Kind: strings.ToUpper(r.Kind), ExpectedA: clock(r.EA, ref), ExpectedD: clock(r.ED, ref), ScheduledA: clock(r.SA, ref), ScheduledD: clock(r.SD, ref), Arrival: clock(r.A, ref), Departure: clock(r.D, ref)}
+		if s.Arrival > now+5 {
+			s.Arrival = 0
+		}
+		if s.Departure > now+5 {
+			s.Departure = 0
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+func fetchMovements(ctx context.Context, x *TrackedTrain, now int64) ([]Stop, error) {
+	b, e := xmlFetch(ctx, "getTrainMovementsXML", url.Values{"TrainId": {x.Code}, "TrainDate": {x.Date}})
+	if e != nil {
+		return nil, e
+	}
+	return parseMovements(b, x, now)
+}
+func (s *Store) poll(ctx context.Context) {
+	started := time.Now()
+	s.pollSequence++
+	if s.boardStatus == nil {
+		s.boardStatus = make(map[string]FeedStatus)
+	}
+	t := s.tracker
+	type boardResult struct {
+		code string
+		rows []Row
+		err  error
+	}
+	bc := make(chan boardResult, len(stations))
+	for k := range stations {
+		go func(code string) { r, e := fetch(ctx, code); bc <- boardResult{code, r, e} }(k)
+	}
+	type curResult struct {
+		rows []Current
+		err  error
+	}
+	cc := make(chan curResult, 1)
+	go func() { r, e := fetchCurrent(ctx); cc <- curResult{r, e} }()
+	rows := []Row{}
+	good, errs := []string{}, []string{}
+	for range stations {
+		r := <-bc
+		s.boardStatus[r.code] = s.boardStatus[r.code].observe(time.Now().Unix(), len(r.rows), r.err)
+		if r.err != nil {
+			errs = append(errs, r.code+": "+r.err.Error())
+		} else {
+			good = append(good, r.code)
+			rows = append(rows, r.rows...)
+		}
+	}
+	cur := <-cc
+	s.currentStatus = s.currentStatus.observe(time.Now().Unix(), len(cur.rows), cur.err)
+	now := time.Now().Unix()
+	t.evict(now)
+	t.reconcileBoards(rows, good, now)
+	if cur.err == nil {
+		t.ingestCurrent(cur.rows, now)
+	} else {
+		errs = append(errs, "current trains: "+cur.err.Error())
+	}
+	t.Stats.CurrentFeed = cur.err == nil
+	// Bounded number of requests and concurrency. Oldest attempted service first.
+	candidates := t.candidates(now, detailBudget())
+	type detailResult struct {
+		x     *TrackedTrain
+		stops []Stop
+		err   error
+	}
+	dc := make(chan detailResult, len(candidates))
+	sem := make(chan struct{}, 4)
+	for _, x := range candidates {
+		x.LastAttempt = now
+		go func(x *TrackedTrain) {
+			sem <- struct{}{}
+			r, e := fetchMovements(ctx, x, now)
+			<-sem
+			dc <- detailResult{x, r, e}
+		}(x)
+	}
+	for range candidates {
+		r := <-dc
+		r.x.DetailStatus = r.x.DetailStatus.observe(time.Now().Unix(), len(r.stops), r.err)
+		if r.err != nil {
+			errs = append(errs, "movement "+r.x.Code+": "+r.err.Error())
+			continue
+		}
+		t.ingestDetail(r.x, r.stops, now)
+	}
+	now = time.Now().Unix()
+	t.Stats.MovementRequests = len(candidates)
+	pred, stats := t.predictions(now)
+	windows := map[string][]Window{}
+	for _, c := range crossings {
+		windows[c.ID] = disruptions(c, pred[c.ID], now)
+	}
+	mode := feedMode(len(good), stats)
+	sort.Strings(good)
+	sort.Strings(errs)
+	snap := Snapshot{Fetched: now, Mode: mode, Boards: good, Errors: errs, Crossings: crossings, Windows: windows, Stats: stats}
+	snap.Version = version
+	snap.CrossingConflicts = t.CrossingConflicts
+	snap.Reasons = qualityReasons(snap)
+	diag := diagnostic(snap, t, s.boardStatus, s.currentStatus, started, s.pollSequence)
+	s.mu.Lock()
+	s.snap = snap
+	s.diag = diag
+	s.mu.Unlock()
+}
+
+// Missing optional per-train details are not a primary feed outage.
+func feedMode(good int, stats TrackerStats) string {
+	switch {
+	case good == 0:
+		return "unavailable"
+	case good < len(stations) || !stats.CurrentFeed || stats.Tracked >= maxTracked:
+		return "partial"
+	case stats.MovementFresh < stats.MovementNeeded || stats.Stale > 0:
+		return "degraded"
+	default:
+		return "live"
+	}
+}
