@@ -111,16 +111,25 @@ test('no expired estimates or estimates beyond thirty minutes appear in the disp
   assert.equal(noEst.rows.length,0);
   assert.equal(noEst.headline, 'No delay estimated');
 });
-test('partial and local unresolved feeds show a warning instead of trip advice', () => {
-  const partial = render([windowAt(-135, 60, 120)], base, {mode:'partial', minutes:0});
-  assert.equal(partial.headline, 'No reliable forecast');
-  assert.match(partial.listed, /Timing may change/);
+test('limited coverage still shows the schedule and does not give confident trip advice', () => {
+  const partial = render([windowAt(-135, 60, 120)], base, {mode:'partial'});
+  assert.equal(partial.headline, 'Delay possible now');
+  assert.equal(partial.rows.length,1);
+  assert.match(partial.listed, /Some train times are missing/);
   const unresolved = render([windowAt(-135, 60, 120)], base, {conflicts:['uncertain'], minutes:0});
-  assert.equal(unresolved.headline, 'Timing uncertain');
+  assert.equal(unresolved.headline, 'Arrival timing uncertain');
   assert.equal(unresolved.elements.get('feed').textContent, 'Limited train data');
-  assert.match(unresolved.listed,/Timing may change/);
+  assert.equal(unresolved.rows.length,1);
+  assert.match(unresolved.listed,/Some train times are missing/);
+  const limitedEmpty=render([],base,{conflicts:['uncertain']});
+  assert.equal(limitedEmpty.headline,'Timing uncertain');
+  assert.match(limitedEmpty.listed,/No reliable estimate/);
 });
-
+test('the schedule stays in the crossing card at all widths, above optional arrival settings', () => {
+  const card=html.split('<section class="panel forecast"')[1].split('<details class="panel journey"')[0];
+  assert.match(card, /<\/select>[\s\S]*<section class="schedule"[\s\S]*id="windows"[\s\S]*<\/section>[\s\S]*id="refresh"[\s\S]*<\/section>/);
+  assert.doesNotMatch(html,/grid-template-areas/);
+});
 test('there is one labelled native crossing selector with five in-order options', () => {
   assert.match(html, /<label for="crossing-select">Which crossing\?<\/label>/);
   assert.equal((html.match(/<select id="crossing-select"/g)||[]).length,1);

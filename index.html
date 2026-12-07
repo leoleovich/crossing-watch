@@ -22,7 +22,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; color: var(--fg); background: var(--bg); }
 main {
-  max-width: 1120px;
+  max-width: 720px;
   margin: auto;
   padding: max(13px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
     max(26px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
@@ -46,13 +46,13 @@ h1 { font-size: clamp(1.2rem, 4.6vw, 1.55rem); line-height: 1.13; letter-spacing
 h2 { font-size: 1.05rem; line-height: 1.25; letter-spacing: -.025em; }
 small, .muted { color: var(--sub); font-size: .85rem; }
 label, .group-label { display: block; margin-bottom: 7px; }
-.dashboard { display: grid; gap: 12px; grid-template-areas: "forecast" "windows" "journey"; }
+.dashboard { display: grid; gap: 12px; }
 .panel {
   min-width: 0; border: 1px solid var(--line); border-radius: 19px;
   background: var(--paper); padding: 16px; box-shadow: var(--shadow);
 }
-.forecast { grid-area: forecast; border-top: 3px solid var(--accent); }
-.journey { grid-area: journey; margin: 0; }
+.forecast { border-top: 3px solid var(--accent); }
+.journey { margin: 0; }
 .journey > summary { min-height: 44px; display: list-item; color: var(--fg); font-size: 1.05rem; }
 .journey > summary small { display: block; font-weight: 450; margin: 3px 0 0 15px; }
 .journey[open] > summary { margin-bottom: 12px; }
@@ -61,8 +61,9 @@ label, .group-label { display: block; margin-bottom: 7px; }
 .share-actions p:empty { display: none; }
 .refresh-button { margin-left: auto; }
 .forecast-tip { font-size: .75rem; margin-top: 6px; color: var(--sub); }
-.schedule { grid-area: windows; }
-.section-top { margin-bottom: 10px; align-items: baseline; }
+.schedule { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.schedule .note { margin: 0 0 8px; }
+.section-top { margin-bottom: 7px; align-items: baseline; flex-wrap: wrap; gap: 3px 10px; }
 .section-top > * { min-width: 0; }
 button, input, select {
   min-width: 0; min-height: 44px; border: 1px solid var(--line); border-radius: 10px;
@@ -96,13 +97,13 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
 .status[data-state="live"], .status[data-state="demo"] { color: var(--green); }
 .status[data-state="partial"], .status[data-state="degraded"] { color: var(--amber); }
-.headline { font-size: clamp(1.48rem, 6vw, 2.45rem); line-height: 1.08; font-weight: 775; letter-spacing: -.055em; margin: 5px 0 7px; overflow-wrap: anywhere; }
+.headline { font-size: clamp(1.2rem, 4.8vw, 1.55rem); line-height: 1.18; font-weight: 775; letter-spacing: -.03em; margin: 5px 0 3px; overflow-wrap: anywhere; }
 .green { color: var(--green); }
 .red { color: var(--red); }
 .amber { color: var(--amber); }
 .row > * { min-width: 0; }
 .space { margin-top: 13px; }
-.metadata { flex-wrap: wrap; align-items: baseline; font-variant-numeric: tabular-nums; gap: 5px 12px; }
+.metadata { margin-top: 7px; flex-wrap: wrap; align-items: baseline; font-variant-numeric: tabular-nums; gap: 5px 12px; }
 .metadata small { font-size: .76rem; }
 .manual-field, .inputrow { display: flex; align-items: center; gap: 8px; }
 .manual-field input { width: 100%; max-width: 120px; }
@@ -116,7 +117,7 @@ a { color: var(--accent); }
 .note { font-size: .77rem; color: var(--sub); margin-top: 6px; }
 .warning { color: var(--amber); }
 .hidden { display: none !important; }
-.window { border-top: 1px solid var(--line); padding: 10px 0; }
+.window { border-top: 1px solid var(--line); padding: 8px 0; }
 .window:last-child { padding-bottom: 0; }
 .window .break-note { color: var(--sub); font-size: .78rem; padding-bottom: 4px; }
 .window .row { flex-wrap: wrap; gap: 4px 8px; }
@@ -131,9 +132,7 @@ a { color: var(--accent); }
 @media (min-width: 760px) {
   main { padding: 32px 28px; }
   header { margin-bottom: 21px; }
-  .dashboard { grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); grid-template-areas: "forecast windows" "journey windows"; gap: 16px; align-items: start; grid-template-rows: auto 1fr; }
   .panel { padding: 20px; }
-  .forecast { min-height: 232px; }
 }
 @media (max-width: 360px) {
   main { padding-inline: 10px; }
@@ -176,12 +175,13 @@ a { color: var(--accent); }
       </select>
       <div id="headline" class="headline" aria-live="polite" aria-atomic="true">Checking trains…</div>
       <p id="explain" class="muted"></p>
-      <div class="row space metadata"><small id="arrival" class="hidden"></small><small id="updated"></small><button id="refresh" class="inline-action refresh-button" type="button">Refresh</button></div>
+      <small id="arrival" class="hidden"></small>
+      <section class="schedule" aria-labelledby="schedule-label">
+        <div class="section-top"><h2 id="schedule-label">Estimated road delays</h2><small>Next 30 min · Dublin time</small></div>
+        <div id="windows" class="muted">Loading…</div>
+      </section>
+      <div class="row metadata"><small id="updated"></small><button id="refresh" class="inline-action refresh-button" type="button">Refresh</button></div>
       <p class="forecast-tip">Estimates from train data, not live barrier status.</p>
-    </section>
-    <section class="panel schedule" aria-labelledby="schedule-label">
-      <div class="section-top"><h2 id="schedule-label">Estimated road delays</h2><small>Next 30 min · Dublin time</small></div>
-      <div id="windows" class="muted">Loading…</div>
     </section>
     <details class="panel journey" id="journey">
       <summary>Check my arrival<small>Optional. See the estimate for when you’ll reach the crossing.</small></summary>
@@ -192,7 +192,7 @@ a { color: var(--accent); }
   </div>
   <footer class="footer">
     <p>Always obey crossing signals.</p>
-    <div class="footer-links"><span>v0.5.14</span><a href="/api/debug">Feed diagnostics</a><a href="?demo=1">Demo</a><a href="?">Live</a><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
+    <div class="footer-links"><span>v0.5.15</span><a href="/api/debug">Feed diagnostics</a><a href="?demo=1">Demo</a><a href="?">Live</a><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
   </footer>
 </main>
 <script>
@@ -269,10 +269,17 @@ function render(){
  };
  list.replaceChildren();
  if(!fresh){
-   say('No reliable forecast',provisional?'Some train data is missing.':'Waiting for current train data.',true);
-   if(!provisional){list.textContent='No current estimates.';return}
- }else if(limited){
-   say('Timing uncertain','Some train movements can’t be resolved for this crossing.',true);
+   if(!provisional){
+     const loading=!snap||snap.mode==='loading';
+     say(loading?'Checking trains…':'No reliable forecast','',!loading);
+     list.textContent=loading?'Loading the schedule…':'No current estimates.';return;
+   }
+ }
+ if(limited||provisional){
+   const next=visible[0];
+   if(v)say('Arrival timing uncertain','The schedule below may be incomplete.',true);
+   else if(next)say(next.start<=t?'Delay possible now':`Next estimated delay: ${fmt(next.start)}`,'',true);
+   else say('Timing uncertain','Some train times are missing.',true);
  }else if(!v){
    const next=visible[0], uncertainNow=windows.some(x=>riskStart(x)<=t&&t<riskEnd(x));
    if(next&&next.cycles>1)say(next.start<=t?'Delay expected now':`Delay expected in ~${mins(next.start-t)} min`,'Reopening time uncertain.',true);
@@ -297,7 +304,7 @@ function render(){
    list.textContent=provisional||limited?'No reliable estimate.':'No delays estimated in the next 30 minutes.';
    return;
  }
- if(provisional||limited)list.append(node('p','Timing may change.','note'));
+ if(provisional||limited)list.append(node('p','Some train times are missing. Delays may change.','note'));
  for(const x of visible){
    const line=node('div','','window');
    if(x.breakBefore&&!limited&&!provisional&&x.cycles===1)line.append(node('p',`Estimated ${x.breakBefore}-second break before this delay`,'break-note'));
