@@ -19,7 +19,7 @@ import (
 	_ "time/tzdata"
 )
 
-//go:embed index.html manifest.webmanifest sw.js icon.svg icon.png icon-512.png
+//go:embed index.html manifest.webmanifest sw.js favicon.ico icon.svg icon.png icon-512.png
 var assets embed.FS
 var dublin, _ = time.LoadLocation("Europe/Dublin")
 
