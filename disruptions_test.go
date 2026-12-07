@@ -38,16 +38,11 @@ func TestUncertaintyDoesNotJoinCycles(t *testing.T) {
 		t.Fatal(w)
 	}
 }
-func TestOpposingPairAndExpressTriple(t *testing.T) {
+func TestOpposingPairsEvenWithExpress(t *testing.T) {
 	c := crossings[0]
 	ts := []Train{{ID: "1", Direction: "N", Kind: "DART", ETA: 1100}, {ID: "2", Direction: "S", Kind: "DART", ETA: 1180}, {ID: "3", Direction: "S", Kind: "InterCity", ETA: 1260}, {ID: "4", Direction: "N", Kind: "DART", ETA: 1300}}
 	w := disruptions(c, ts, 1000)
-	if len(w) != 2 || len(w[0].Trains) != 3 || len(w[1].Trains) != 1 {
-		t.Fatal(w)
-	}
-	ts[2].Kind = "Train"
-	w = disruptions(c, ts, 1000)
-	if len(w) != 2 || len(w[0].Trains) != 2 || len(w[1].Trains) != 2 {
+	if len(w) != 2 || len(w[0].Trains) != 2 || len(w[1].Trains) != 2 || w[1].Trains[0].ID != "3" {
 		t.Fatal(w)
 	}
 }
@@ -62,6 +57,30 @@ func TestSameDirectionAndDedup(t *testing.T) {
 func TestExpiredNominalStillUncertain(t *testing.T) {
 	w := disruptions(crossings[0], []Train{{ID: "1", Direction: "N", ETA: 950, Uncertainty: 60}}, 1000)
 	if len(w) != 1 || w[0].End >= 1000 || w[0].RiskEnd <= 1000 {
+		t.Fatal(w)
+	}
+}
+
+func TestReopeningGapFitsWithoutMovingTrains(t *testing.T) {
+	c := crossings[0]
+	for _, tc := range []struct{ eta, end, start, gap int64 }{
+		{1150, 1129, 1149, 20}, // Prior release must move earlier.
+		{1170, 1145, 1165, 20}, // Keep nominal prior release.
+		{1400, 1145, 1265, 0},  // Retain a naturally longer interval.
+		{1120, 1145, 985, 0},   // Passage estimates too close.
+	} {
+		w := disruptions(c, []Train{{ID: "a", Direction: "N", ETA: 1100}, {ID: "b", Direction: "N", ETA: tc.eta}}, 1000)
+		if len(w) != 2 || w[0].End != tc.end || w[1].Start != tc.start || w[1].EstimatedBreakBefore != tc.gap ||
+			w[0].Trains[0].ETA != 1100 || w[1].Trains[0].ETA != tc.eta || w[0].RiskEnd != 1145 || w[1].RiskStart != tc.eta-c.Lead {
+			t.Fatalf("second ETA %d: %+v", tc.eta, w)
+		}
+	}
+}
+
+func TestUnresolvedAdjacentCyclesDoNotCoverEarlierBreak(t *testing.T) {
+	c := crossings[0]
+	w := disruptions(c, []Train{{ID: "a", Direction: "N", ETA: 1100}, {ID: "b", Direction: "N", ETA: 1170}, {ID: "c", Direction: "N", ETA: 1175}}, 1000)
+	if len(w) != 3 || w[1].Start-w[0].End != 20 || w[2].Start < w[1].Start || w[2].EstimatedBreakBefore != 0 {
 		t.Fatal(w)
 	}
 }

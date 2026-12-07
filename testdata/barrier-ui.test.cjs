@@ -58,55 +58,47 @@ function render(windows, now, { minutes, mode = 'live', click, select, saved, wi
     rows: elements.get('windows').children.filter(n => n.className === 'window'),
     listed: text(elements.get('windows')),
     headline: elements.get('headline').textContent,
-    bands: elements.get('timeline').children.filter(n => n.tag === 'i')
+    detail: elements.get('explain').textContent
   };
 }
 const windowAt = (start, end, riskEnd) => ({
   start: base+start, end: base+end, riskStart: base+start-60, riskEnd: base+riskEnd,
   trains: [{direction:'N', kind:'DART', eta:base+end-45}]
 });
-test('an expired closure estimate does not paint a row or band while its timing risk remains', () => {
+test('an expired closure estimate does not show a delay row while its timing risk remains', () => {
   const v = render([windowAt(-180, -10, 30)], base);
   assert.equal(v.rows.length, 0);
-  assert.equal(v.bands.length, 0);
   assert.equal(v.headline, 'Timing uncertain');
 });
 test('an arrival exactly at the nominal end is not a nominal wait', () => {
   const v = render([windowAt(-135, 60, 120)], base, {minutes:1});
   assert.equal(v.headline, 'Timing uncertain');
-  assert.equal(v.bands.length,1);
 });
-test('one timeline stripes only the overlap and leaves a real gap unpainted', () => {
-  const v = render([windowAt(100, 295, 540),windowAt(280, 460, 700),windowAt(520, 600, 750)], base);
-  assert.equal(v.rows.length, 3);
-  assert.deepEqual(v.bands.map(n=>n.className),[undefined,'overlap',undefined,undefined]);
-  const seconds = n=>Math.round(Number.parseFloat(n)*18);
-  assert.deepEqual(v.bands.map(n=>[seconds(n.style.left),seconds(n.style.width)]),
-    [[100,180],[280,15],[295,165],[520,80]]);
-  assert.equal(v.elements.get('overlap-key').classList.contains('hidden'),false);
-  assert.equal(v.headline,'Several delays possible');
-  assert.match(v.listed,/When estimates overlap/);
-  assert.doesNotMatch(v.listed, /DART|opposing/i);
+test('a modeled reopening has one plain-language break label', () => {
+  const second={...windowAt(215,430,490),estimatedBreakBefore:20};
+  const v=render([windowAt(0,195,255),second],base);
+  assert.equal(v.rows.length,2);
+  assert.match(v.listed,/Estimated 20-second break before this delay/);
+  assert.equal(v.headline,'Delay expected now');
+  assert.match(v.detail,/Estimated until/);
+  assert.doesNotMatch(html,/id="timeline"|id="overlap-key"/);
 });
-test('touching estimates create neither a reopening gap nor a striped overlap', () => {
-  const v=render([windowAt(0,195,255),windowAt(195,390,450)],base,{minutes:1});
-  assert.equal(v.headline,'Several delays possible');
-  assert.equal(v.bands.length,2);
-  assert.ok(v.bands.every(n=>!n.className));
-  assert.equal(v.elements.get('overlap-key').classList.contains('hidden'),true);
+test('an active estimated break is not advertised as open', () => {
+  const second={...windowAt(215,430,490),estimatedBreakBefore:20};
+  const v=render([windowAt(0,195,255),second],base+200);
+  assert.equal(v.headline,'Short break estimated');
+  assert.doesNotMatch(v.detail,/gates open|safe/i);
+  const trip=render([windowAt(0,195,255),second],base+140,{minutes:1});
+  assert.equal(trip.headline,'Short break estimated');
+  assert.match(trip.detail,/Timing may change/);
 });
-test('overlap is clipped to the visible timeline and does not hide the arrival marker', () => {
-  const v=render([windowAt(-60,60,120),windowAt(-20,120,170)],base,{minutes:1});
-  assert.equal(v.bands[0].style.left,'0%');
-  assert.equal(v.bands[0].className,'overlap');
-  assert.equal(v.elements.get('timeline').children.filter(n=>n.tag==='b').length,1);
-});
-test('a long chain never supplies a merged wait countdown', () => {
-  const v = render([windowAt(0,195,255),windowAt(160,420,480),windowAt(405,643,703)],base,{minutes:1});
-  assert.equal(v.rows.length,3);
-  assert.equal(v.bands.filter(n=>n.className==='overlap').length,2);
-  assert.equal(v.headline,'Several delays possible');
-  assert.doesNotMatch(v.headline,/Possible wait/);
+test('conflicting times show no combined end, wait countdown, or unearned break', () => {
+  const v=render([windowAt(0,195,255),windowAt(160,420,480),windowAt(405,643,703)],base,{minutes:1});
+  assert.equal(v.rows.length,1);
+  assert.equal(v.headline,'Delay possible at your arrival');
+  assert.equal(v.detail,'Reopening time uncertain.');
+  assert.match(v.listed,/Reopening time uncertain/);
+  assert.doesNotMatch(v.listed,/ – |second break/);
 });
 test('a single predicted cycle still gives an estimated wait', () => {
   const v=render([windowAt(0,195,255)],base,{minutes:1});
@@ -115,10 +107,8 @@ test('a single predicted cycle still gives an estimated wait', () => {
 });
 test('no expired estimates or estimates beyond thirty minutes appear in the display', () => {
   const v = render([windowAt(-180, -10, 30),windowAt(1800,2000,2100)], base+30);
-  assert.equal(v.bands.length, 1);
   const noEst = render([windowAt(-180,-10,30),windowAt(1900,2000,2100)],base+30);
   assert.equal(noEst.rows.length,0);
-  assert.equal(noEst.bands.length, 0);
   assert.equal(noEst.headline, 'No delay estimated');
 });
 test('partial and local unresolved feeds show a warning instead of trip advice', () => {
@@ -171,7 +161,6 @@ test('first visit shows a usable crossing estimate without a trip or location pe
   assert.equal(v.headline,'Delay expected now');
   assert.equal(v.rows.length,1);
   assert.equal(v.elements.get('arrival').classList.contains('hidden'),true);
-  assert.equal(v.elements.get('arrival-key').classList.contains('hidden'),true);
   assert.match(html, /<details class="panel journey" id="journey">/);
   assert.ok(html.indexOf('id="schedule-label"')<html.indexOf('id="journey"'));
   assert.equal(v.elements.get('minutes').value,'');

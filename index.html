@@ -104,21 +104,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .space { margin-top: 13px; }
 .metadata { flex-wrap: wrap; align-items: baseline; font-variant-numeric: tabular-nums; gap: 5px 12px; }
 .metadata small { font-size: .76rem; }
-.timeline {
-  background: var(--soft); position: relative; height: 20px; border-radius: 5px;
-  overflow: hidden; margin-top: 6px;
-  background-image: linear-gradient(to right, transparent calc(100% - 1px), var(--line) calc(100% - 1px));
-  background-size: calc(100% / 3) 100%;
-}
-.timeline.unknown { background-color: var(--line); }
-.timeline i { position: absolute; top: 5px; height: 10px; border-radius: 2px; background: var(--delay-band); box-shadow: inset 0 0 0 1px var(--soft); }
-.timeline b { position: absolute; height: 100%; width: 3px; background: var(--fg); z-index: 2; }
-.ticks { display: flex; justify-content: space-between; margin-top: 4px; color: var(--sub); font-size: .7rem; font-variant-numeric: tabular-nums; }
-.legend { display: flex; gap: 5px 12px; flex-wrap: wrap; list-style: none; padding: 0; margin: 9px 0 0; color: var(--sub); font-size: .7rem; }
-.legend li { display: inline-flex; gap: 5px; align-items: center; }
-.swatch { display: inline-block; width: 12px; height: 6px; border-radius: 2px; background: var(--delay-band); }
-.timeline i.overlap, .swatch.overlap { background: repeating-linear-gradient(135deg, var(--delay-band) 0 3px, var(--paper) 3px 6px); }
-.swatch.eta { width: 3px; height: 10px; background: var(--fg); }
 .manual-field, .inputrow { display: flex; align-items: center; gap: 8px; }
 .manual-field input { width: 100%; max-width: 120px; }
 .inputrow input { width: 100%; }
@@ -133,6 +118,7 @@ a { color: var(--accent); }
 .hidden { display: none !important; }
 .window { border-top: 1px solid var(--line); padding: 10px 0; }
 .window:last-child { padding-bottom: 0; }
+.window .break-note { color: var(--sub); font-size: .78rem; padding-bottom: 4px; }
 .window .row { flex-wrap: wrap; gap: 4px 8px; }
 .window .row > :first-child { color: var(--fg); font-size: .96rem; font-weight: 760; font-variant-numeric: tabular-nums; }
 .footer { margin-top: 16px; color: var(--sub); font-size: .73rem; }
@@ -191,13 +177,6 @@ a { color: var(--accent); }
       <div id="headline" class="headline" aria-live="polite" aria-atomic="true">Checking trains…</div>
       <p id="explain" class="muted"></p>
       <div class="row space metadata"><small id="arrival" class="hidden"></small><small id="updated"></small><button id="refresh" class="inline-action refresh-button" type="button">Refresh</button></div>
-      <div id="timeline" class="timeline" role="img" aria-label="Road-delay estimates for the next 30 minutes. Stripes mark overlapping estimates. The timeline does not show live gate status."></div>
-      <div class="ticks" aria-hidden="true"><span>Now</span><span>+10 min</span><span>+20 min</span><span>+30 min</span></div>
-      <ul class="legend" aria-label="Forecast legend">
-        <li><span class="swatch" aria-hidden="true"></span>Estimated delay</li>
-        <li id="overlap-key" class="hidden"><span class="swatch overlap" aria-hidden="true"></span>Estimates overlap</li>
-        <li id="arrival-key" class="hidden"><span class="swatch eta" aria-hidden="true"></span>Your arrival</li>
-      </ul>
       <p class="forecast-tip">Estimates from train data, not live barrier status.</p>
     </section>
     <section class="panel schedule" aria-labelledby="schedule-label">
@@ -213,7 +192,7 @@ a { color: var(--accent); }
   </div>
   <footer class="footer">
     <p>Always obey crossing signals.</p>
-    <div class="footer-links"><span>v0.5.13</span><a href="/api/debug">Feed diagnostics</a><a href="?demo=1">Demo</a><a href="?">Live</a><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
+    <div class="footer-links"><span>v0.5.14</span><a href="/api/debug">Feed diagnostics</a><a href="?demo=1">Demo</a><a href="?">Live</a><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
   </footer>
 </main>
 <script>
@@ -256,38 +235,16 @@ const fmt=t=>new Intl.DateTimeFormat('en-IE',{hour:'2-digit',minute:'2-digit',ho
 const mins=t=>Math.max(0,Math.ceil(t/60));
 function node(tag,text,cls){let n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n}
 const riskStart=x=>x.riskStart??x.start,riskEnd=x=>x.riskEnd??x.end;
-// An overlap group suppresses misleading wait estimates; its span is never drawn.
+// If a break cannot fit, group the conflicting estimates without showing a combined end time.
 const displayHorizon=30*60;
 function periods(w){
  const out=[];
  for(const x of [...w].sort((a,b)=>a.start-b.start)){
    const p=out.at(-1);
    if(p&&x.start<=p.end){p.end=Math.max(p.end,x.end);p.cycles++;}
-   else out.push({start:x.start,end:x.end,cycles:1});
+   else out.push({start:x.start,end:x.end,cycles:1,breakBefore:x.estimatedBreakBefore||0});
  }
  return out;
-}
-function drawWindows(windows,t,arrival,unknown){
- const tl=$('timeline');tl.replaceChildren();tl.classList.toggle('unknown',unknown);
- const percent=time=>(time-t)/displayHorizon*100;
- const changes=new Map();
- for(const x of windows){
-   const start=Math.max(t,x.start), end=Math.min(t+displayHorizon,x.end);
-   if(end<=start)continue;
-   changes.set(start,(changes.get(start)||0)+1);
-   changes.set(end,(changes.get(end)||0)-1);
- }
- let previous=t, count=0, overlap=false;
- for(const [time,change] of [...changes].sort((a,b)=>a[0]-b[0])){
-   if(count>0&&time>previous){
-     const n=node('i',null,count>1?'overlap':undefined);
-     n.style.left=percent(previous)+'%';n.style.width=(percent(time)-percent(previous))+'%';tl.append(n);
-     overlap=overlap||count>1;
-   }
-   count+=change;previous=time;
- }
- $('overlap-key').classList.toggle('hidden',!overlap);
- if(arrival!==null&&arrival>=t&&arrival<t+displayHorizon){const n=node('b');n.style.left=percent(arrival)+'%';tl.append(n)}
 }
 function render(){
  const t=now(),v=travel(),a=v?t+v.minutes*60:null;
@@ -297,11 +254,11 @@ function render(){
  const windows=(snap?.windows?.[pref.crossing]||[]).filter(x=>riskEnd(x)>t);
  const nominal=windows.filter(x=>x.end>t).sort((a,b)=>a.start-b.start||a.end-b.end);
  const p=periods(nominal);
- const visible=nominal.filter(x=>x.start<t+displayHorizon);
+ const visible=p.filter(x=>x.start<t+displayHorizon);
+ const breaks=p.filter(x=>x.breakBefore&&x.cycles===1).map(x=>({start:x.start-x.breakBefore,end:x.start,seconds:x.breakBefore}));
  $('updated').textContent=snap?.fetched?(snap.mode==='demo'?'Example only':`Updated ${Math.max(0,Math.floor(t-snap.fetched))}s ago`):'';
  $('arrival').textContent=v?`Arrive around ${fmt(a)} · ${v.minutes} min`:'';$('arrival').title=v?.basis||'';
  $('arrival').classList.toggle('hidden',!v);
- $('arrival-key').classList.toggle('hidden',!(fresh&&a!==null&&a<t+displayHorizon));
  $('feed').dataset.state=provisional||limited?'partial':snap?.mode||'loading';
  $('feed').textContent=demo?'Demo':provisional||fresh&&limited?'Limited train data':fresh?'Live train data':snap?.mode==='loading'||!snap?'Connecting…':'Train data unavailable';
  const headline=$('headline'), explain=$('explain'), list=$('windows');
@@ -311,7 +268,6 @@ function render(){
    explain.textContent=detail;
  };
  list.replaceChildren();
- drawWindows(fresh||provisional?visible:[],t,fresh?a:null,!fresh||limited);
  if(!fresh){
    say('No reliable forecast',provisional?'Some train data is missing.':'Waiting for current train data.',true);
    if(!provisional){list.textContent='No current estimates.';return}
@@ -319,7 +275,8 @@ function render(){
    say('Timing uncertain','Some train movements can’t be resolved for this crossing.',true);
  }else if(!v){
    const next=visible[0], uncertainNow=windows.some(x=>riskStart(x)<=t&&t<riskEnd(x));
-   if(next&&p[0].cycles>1)say('Several delays possible',next.start<=t?'Reopening time is unclear.':`First estimate in ~${mins(next.start-t)} min. Reopening time is unclear.`,true);
+   if(next&&next.cycles>1)say(next.start<=t?'Delay expected now':`Delay expected in ~${mins(next.start-t)} min`,'Reopening time uncertain.',true);
+   else if(breaks.some(x=>x.start<=t&&t<x.end))say('Short break estimated','Another delay could follow shortly.',true);
    else if(next&&next.start<=t)say('Delay expected now',`Estimated until ${fmt(next.end)}.`,true);
    else if(next)say(`Delay expected in ~${mins(next.start-t)} min`,`${fmt(next.start)}–${fmt(next.end)}`,true);
    else if(uncertainNow)say('Timing uncertain','No current delay estimate.',true);
@@ -330,8 +287,9 @@ function render(){
    const core=p.find(x=>x.start<=a&&a<x.end);
    const buffer=v.basis.startsWith('Rough')?120:60;
    const uncertain=windows.some(x=>riskStart(x)<=a+buffer&&riskEnd(x)>a-buffer);
-   if(core&&core.cycles>1)say('Several delays possible',`Around ${fmt(a)}. Reopening times aren’t confirmed.`,true);
+   if(core&&core.cycles>1)say('Delay possible at your arrival','Reopening time uncertain.',true);
    else if(core)say(`Possible wait ~${mins(core.end-a)} min`,`Estimated at ${fmt(a)}.`,true);
+   else if(breaks.some(x=>x.start<=a&&a<x.end))say('Short break estimated',`Around your ${fmt(a)} arrival. Timing may change.`,true);
    else if(uncertain)say('Timing uncertain',`A delay is possible around ${fmt(a)}.`,true);
    else say('No delay estimated',`For your arrival at ${fmt(a)}.`);
  }
@@ -340,21 +298,23 @@ function render(){
    return;
  }
  if(provisional||limited)list.append(node('p','Timing may change.','note'));
- if(periods(visible).some(x=>x.cycles>1))list.append(node('p','When estimates overlap, we can’t tell when the gates will reopen.','note'));
  for(const x of visible){
-   const label=`${fmt(x.start)} – ${fmt(x.end)}`;
    const line=node('div','','window');
-   const row=node('div','','row');row.append(node('span',label));line.append(row);list.append(line);
+   if(x.breakBefore&&!limited&&!provisional&&x.cycles===1)line.append(node('p',`Estimated ${x.breakBefore}-second break before this delay`,'break-note'));
+   const label=x.cycles>1?`Around ${fmt(x.start)}`:`${fmt(x.start)} – ${fmt(x.end)}`;
+   const row=node('div','','row');row.append(node('span',label));
+   if(x.cycles>1)row.append(node('span','Reopening time uncertain'));
+   line.append(row);list.append(line);
  }
 }
 function synthetic(){
  const t=now(),windows={};
  for(let i=0;i<crossingList.length;i++){
    const c=crossingList[i],offset=(i-1)*35;
-   function example(start,end){
-     return {start:t+start+offset,end:t+end+offset,riskStart:t+start+offset-60,riskEnd:t+end+offset+60};
+   function example(start,end,estimatedBreakBefore){
+     return {start:t+start+offset,end:t+end+offset,riskStart:t+start+offset-60,riskEnd:t+end+offset+60,estimatedBreakBefore};
    }
-   windows[c.id]=[example(70,265),example(225,450),example(830,1025)];
+   windows[c.id]=[example(70,265),example(285,450,20),example(830,1025)];
  }
  return {mode:'demo',fetched:t,crossings:crossingList,windows};
 }

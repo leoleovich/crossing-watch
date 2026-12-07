@@ -77,7 +77,7 @@ func TestSyntheticRepeatedPollsNoRediscovery(t *testing.T) {
 		for _, c := range crossings {
 			seen := map[string]bool{}
 			for _, w := range disruptions(c, ps[c.ID], now) {
-				if w.End <= w.Start || w.RiskStart > w.Start || w.RiskEnd < w.End || len(w.Trains) > 3 {
+				if w.End <= w.Start || w.RiskStart > w.Start || w.RiskEnd < w.End || len(w.Trains) > 2 {
 					t.Fatal(c.ID, w)
 				}
 				for _, tr := range w.Trains {

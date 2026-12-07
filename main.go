@@ -73,12 +73,13 @@ type Train struct {
 	Basis       string `json:"basis"`
 }
 type Window struct {
-	Start        int64   `json:"start"`
-	End          int64   `json:"end"`
-	Trains       []Train `json:"trains"`
-	NominalCount int     `json:"nominalCount"`
-	RiskStart    int64   `json:"riskStart"`
-	RiskEnd      int64   `json:"riskEnd"`
+	Start                int64   `json:"start"`
+	End                  int64   `json:"end"`
+	Trains               []Train `json:"trains"`
+	NominalCount         int     `json:"nominalCount"`
+	RiskStart            int64   `json:"riskStart"`
+	RiskEnd              int64   `json:"riskEnd"`
+	EstimatedBreakBefore int64   `json:"estimatedBreakBefore,omitempty"`
 }
 type Snapshot struct {
 	Fetched           int64               `json:"fetched"`

@@ -1,43 +1,48 @@
 package main
 
-import (
-	"sort"
-	"strings"
+import "sort"
+
+const (
+	releaseEstimate   = int64(45)
+	reopeningEstimate = int64(20)
 )
 
-const releaseEstimate = int64(45)
-
-// Ordinary services are grouped as an opposing pair only. A third service
-// is a candidate only when an explicitly identified long-distance train is
-// involved. These are historical/operator-observation based assumptions, not
-// confirmed current barrier-controller rules. Never join cycles merely because
-// their uncertainty envelopes overlap; retain each envelope independently.
-func longDistance(t Train) bool {
-	k := strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(t.Kind, " ", ""), "-", ""))
-	return k == "intercity" || k == "enterprise" || k == "express"
-}
-
+// One train in each direction may share a cycle. ETA order is fixed before
+// predicting gate timing; directional pairing is a model assumption.
 func canJoin(w Window, tr Train, c Crossing) bool {
-	if len(w.Trains) >= 3 || tr.ETA-c.Lead > w.End {
+	if len(w.Trains) != 1 || tr.ETA-c.Lead > w.End {
 		return false
 	}
-	n, s, express := 0, 0, 0
-	for _, t := range append(append([]Train(nil), w.Trains...), tr) {
-		if t.Direction == "N" {
-			n++
-		} else if t.Direction == "S" {
-			s++
-		} else {
-			return false
+	prev := w.Trains[0].Direction
+	return prev == "N" && tr.Direction == "S" || prev == "S" && tr.Direction == "N"
+}
+
+// Fit the nominal reopening between adjacent cycles without moving train ETAs
+// or narrowing their risk envelopes. Prefer the previous train's nominal
+// release, bounded by the published crossing forecasts. If even a 20-second
+// gap cannot fit between the two passages, leave the timing unresolved.
+func fitReopenings(ws []Window) {
+	for i := 1; i < len(ws); i++ {
+		prev, next := &ws[i-1], &ws[i]
+		gap := next.Start - prev.End
+		if gap >= reopeningEstimate {
+			if gap == reopeningEstimate {
+				next.EstimatedBreakBefore = reopeningEstimate
+			}
+			continue
 		}
-		if longDistance(t) {
-			express++
+		last := prev.Trains[len(prev.Trains)-1].ETA
+		first := next.Trains[0].ETA
+		if first-last < reopeningEstimate+2 {
+			// Keep this unresolved window from extending backwards across
+			// a break already fitted before the previous cycle.
+			next.Start = max(next.Start, prev.Start)
+			continue
 		}
+		prev.End = min(prev.End, first-reopeningEstimate-1)
+		next.Start = prev.End + reopeningEstimate
+		next.EstimatedBreakBefore = reopeningEstimate
 	}
-	if len(w.Trains) == 1 {
-		return n == 1 && s == 1
-	}
-	return express > 0 && n > 0 && s > 0
 }
 
 func disruptions(c Crossing, trains []Train, now int64) []Window {
@@ -78,5 +83,6 @@ func disruptions(c Crossing, trains []Train, now int64) []Window {
 			w = append(w, Window{Start: start, End: end, RiskStart: riskStart, RiskEnd: riskEnd, Trains: []Train{tr}, NominalCount: 1})
 		}
 	}
+	fitReopenings(w)
 	return w
 }
