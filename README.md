@@ -1,5 +1,35 @@
 # Crossing Watch
 
-A mobile-first journey planner for five South Dublin DART level crossings. The app source and deployment instructions live on the [`deploy` branch](https://github.com/leoleovich/crossing-watch/tree/deploy).
+[![Go 1.23+](https://img.shields.io/badge/Go-1.23%2B-00ADD8?logo=go&logoColor=white)](https://github.com/leoleovich/crossing-watch/blob/deploy/go.mod)
+[![Tests](https://github.com/leoleovich/crossing-watch/actions/workflows/ci.yml/badge.svg?branch=deploy&event=push)](https://github.com/leoleovich/crossing-watch/actions/workflows/ci.yml?query=branch%3Adeploy)
 
-Crossing Watch uses public train data to estimate delays. It does not report actual barrier state.
+A mobile-first journey planner estimating road delays at five South Dublin DART level crossings: Lansdowne Road, Serpentine Avenue, Sandymount Avenue, Sydney Parade Avenue, and Merrion Gates.
+
+The app estimates delays from public Irish Rail passenger-train data. It does **not** observe barrier state, guarantee open gaps, or model vehicle queues. Always obey crossing signals and barriers. Check the forecast before leaving, not while driving.
+
+## Run locally
+
+Requirements: Go 1.23 or newer. Node.js 24 is used by the UI regression tests.
+
+```sh
+go run .
+```
+
+Open [localhost:8080](http://127.0.0.1:8080), or use [demo mode](http://127.0.0.1:8080/?demo=1) with sample data. The default bind address is loopback. For mobile geolocation and installation, serve the app over HTTPS. There is no database or account requirement.
+
+## Verify
+
+```sh
+go test -race ./...
+go vet ./...
+node --test testdata/barrier-ui.test.cjs
+CGO_ENABLED=0 go build -trimpath -o crossing-watch .
+```
+
+The test suite uses synthetic train observations; CI does not need the live feed or secrets. The `deploy` branch is the pull target. CI runs tests and builds only; it does not deploy.
+
+## Privacy
+
+Home and work coordinates are saved in the user's browser. Live location is optional. The optional routed estimate sends the origin and crossing coordinates to the routing provider only after confirmation; the local estimate needs no external routing call.
+
+The source excludes deployment configuration, credentials, and production captures. Keep any real diagnostics outside the checkout. Public diagnostic endpoints are intended for development; limit or block them at your reverse proxy if you do not want to expose feed internals to clients.

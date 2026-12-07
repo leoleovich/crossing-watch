@@ -1,0 +1,6 @@
+/crossing-watch
+/.env
+/.env.*
+*.log
+*.zip
+/testdata/*.json
