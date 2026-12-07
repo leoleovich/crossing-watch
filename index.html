@@ -14,7 +14,7 @@
   --amber: #855107;
   --red: #a02d43;
   --delay-band: #e6a552; --pair-band: #c1adeb; --band-ink: #1d272e;
-  --multi-band: #bb3650;
+  --multi-band: #86cbb9;
   --risk-band: #6e8190;
   --shadow: 0 7px 25px #183b4d0b;
   font: 16px / 1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -76,6 +76,7 @@ label, .group-label { display: block; margin-bottom: 7px; }
 }
 .chart-band[data-trains="1"] { background: var(--delay-band); }
 .chart-band[data-trains="2"], .chart-swatch.pair { background: var(--pair-band); }
+.chart-band[data-trains="3"], .chart-swatch.triple { background: var(--multi-band); }
 .chart-band.uncertain {
   background: repeating-linear-gradient(135deg, var(--delay-band) 0 3px, var(--paper) 3px 6px);
 }
@@ -169,7 +170,7 @@ a { color: var(--accent); }
     --bg: #101c24; --paper: #172832; --fg: #eef5f8; --sub: #aec2cd; --line: #35515f;
     --soft: #213b4a; --accent: #99e0dd; --on-accent: #102c35; --accent-soft: #244650;
     --green: #9be0c1; --amber: #ffd18f; --red: #ffafbc; --delay-band: #e9a44d;
-    --multi-band: #f1738c; --risk-band: #adc1d0; --shadow: 0 7px 25px #0002;
+    --multi-band: #86cbb9; --risk-band: #adc1d0; --shadow: 0 7px 25px #0002;
   }
 }
 </style>
@@ -210,7 +211,7 @@ a { color: var(--accent); }
       <div class="chart">
         <div id="timeline" class="chart-track" role="img" aria-disabled="true" aria-label="Estimated gate closures for the next 30 minutes. Numbers indicate expected trains per closure. See times below. Striped areas have no clear reopening estimate. Blank areas do not indicate the barrier is open."></div>
         <div class="chart-ticks" aria-hidden="true"><span>Now</span><span>+10 min</span><span>+20 min</span><span>+30 min</span></div>
-        <div class="chart-key"><span><i class="chart-swatch" aria-hidden="true"></i>1 train</span><span><i class="chart-swatch pair" aria-hidden="true"></i>2 trains</span><span id="chart-arrival-key" class="hidden"><i class="chart-swatch arrival" aria-hidden="true"></i>Your arrival</span></div>
+        <div class="chart-key"><span><i class="chart-swatch" aria-hidden="true"></i>1 train</span><span><i class="chart-swatch pair" aria-hidden="true"></i>2 trains</span><span id="chart-triple-key" class="hidden"><i class="chart-swatch triple" aria-hidden="true"></i>3 trains</span><span id="chart-arrival-key" class="hidden"><i class="chart-swatch arrival" aria-hidden="true"></i>Your arrival</span></div>
         <p id="chart-note" class="chart-note hidden"></p>
       </div>
       <section class="schedule" aria-labelledby="schedule-label">
@@ -229,11 +230,11 @@ a { color: var(--accent); }
   </div>
   <footer class="footer">
     <p>Always obey crossing signals.</p>
-    <div class="footer-links"><span>v0.5.21</span><a href="/api/debug">Feed diagnostics</a><a href="?demo=1">Demo</a><a href="?">Live</a><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
+    <div class="footer-links"><span>v0.5.22</span><a href="/api/debug">Feed diagnostics</a><a href="?demo=1">Demo</a><a href="?">Live</a><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
   </footer>
 </main>
 <script>
-'use strict';const $=id=>document.getElementById(id),demo=location.protocol==='file:'||new URLSearchParams(location.search).get('demo')==='1';const crossingList=[{id:'lansdowne',name:'Lansdowne Road',lat:53.3341,lon:-6.2295},{id:'serpentine',name:'Serpentine Avenue',lat:53.33047,lon:-6.22438},{id:'sandymount',name:'Sandymount Avenue',lat:53.3282,lon:-6.2217},{id:'sydney',name:'Sydney Parade Avenue',lat:53.3211,lon:-6.2119},{id:'merrion',name:'Merrion Gates',lat:53.316411,lon:-6.204946}];const defaults=()=>({crossing:'serpentine',mode:'manual',origin:'home',points:{},minutes:{}});let pref=defaults();try{const stored=localStorage.getItem('crossingwatch.v4');if(stored){const p=JSON.parse(stored);if(p)pref={...pref,...p,points:p.points||{},minutes:p.minutes||{}}}else{const old=JSON.parse(localStorage.getItem('crossingwatch.v3')||'null');if(old){pref={...pref,crossing:old.crossing,mode:old.origin==='manual'?'manual':old.mode,origin:old.origin==='manual'?'home':old.origin,points:old.points||{}};for(const c of crossingList){const candidates=[`${old.origin}:${old.mode}:${c.id}`,`manual:${old.mode}:${c.id}`,`manual:car:${c.id}`,`manual:walk:${c.id}`];for(const k of candidates){const v=old.minutes?.[k];if(Number.isFinite(v)&&v>=0&&v<=45){pref.minutes[c.id]=v;break}}}}}}catch{}if(!crossingList.some(x=>x.id===pref.crossing))pref.crossing='serpentine';if(!['car','walk','bike','manual'].includes(pref.mode))pref.mode='car';if(!['home','work','current'].includes(pref.origin))pref.origin='home';let snap=null,current=null,routeTime=null,routeKey='',lastRoute=0,request=0,locating=false;const now=()=>Date.now()/1000;const key=()=>[pref.origin,pref.mode,pref.crossing].join(':');function persist(){try{localStorage.setItem('crossingwatch.v4',JSON.stringify(pref))}catch{}}function point(){return pref.origin==='current'?current:pref.points[pref.origin]}function valid(p){return p&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180}function crossing(){return (snap?.crossings||crossingList).find(x=>x.id===pref.crossing)||crossingList[0]}function distance(a,b){const r=Math.PI/180,dlat=(b.lat-a.lat)*r,dlon=(b.lon-a.lon)*r;return 6371*2*Math.asin(Math.min(1,Math.sqrt(Math.sin(dlat/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dlon/2)**2)))}const speeds={car:18,walk:4.5,bike:15};function travel(){if(pref.mode==='manual'){const manual=pref.minutes[pref.crossing];return Number.isFinite(manual)&&manual>=0&&manual<=45?{minutes:manual,basis:'Manual travel time'}:null;}if(routeKey===key()&&routeTime!==null)return {minutes:routeTime,basis:'Routed estimate · no traffic'};const p=point();if(!valid(p))return null;const d=distance(p,crossing());return {minutes:Math.max(1,Math.ceil(d*1.35/speeds[pref.mode]*60)),basis:'Rough distance estimate · not a routed ETA'}}function selectUI(){const manual=pref.mode==='manual';$('crossing-select').value=pref.crossing;document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===pref.mode)));document.querySelectorAll('[data-origin]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.origin===pref.origin)));$('manualPanel').classList.toggle('hidden',!manual);$('originPanel').classList.toggle('hidden',manual);const p=point();$('originStatus').textContent=valid(p)?(pref.origin==='current'?'Location available for this session':'Saved on this device'):'Location not set';$('lat').value=valid(p)?p.lat.toFixed(6):'';$('lon').value=valid(p)?p.lon.toFixed(6):'';$('minutes').value=pref.minutes[pref.crossing]??'';$('manualStatus').textContent=Number.isFinite(pref.minutes[pref.crossing])?'Saved for '+crossing().name+'.':'Saved separately for each crossing.';$('route').disabled=manual||!valid(p);render()}
+'use strict';const $=id=>document.getElementById(id),demo=location.protocol==='file:'||new URLSearchParams(location.search).get('demo')==='1';const crossingList=[{id:'lansdowne',name:'Lansdowne Road',lat:53.3340625,lon:-6.2290937},{id:'serpentine',name:'Serpentine Avenue',lat:53.3305668,lon:-6.2244976},{id:'sandymount',name:'Sandymount Avenue',lat:53.3277743,lon:-6.2208420},{id:'sydney',name:'Sydney Parade Avenue',lat:53.3209402,lon:-6.2117572},{id:'merrion',name:'Merrion Gates',lat:53.3163946,lon:-6.2049591}];const defaults=()=>({crossing:'serpentine',mode:'manual',origin:'home',points:{},minutes:{}});let pref=defaults();try{const stored=localStorage.getItem('crossingwatch.v4');if(stored){const p=JSON.parse(stored);if(p)pref={...pref,...p,points:p.points||{},minutes:p.minutes||{}}}else{const old=JSON.parse(localStorage.getItem('crossingwatch.v3')||'null');if(old){pref={...pref,crossing:old.crossing,mode:old.origin==='manual'?'manual':old.mode,origin:old.origin==='manual'?'home':old.origin,points:old.points||{}};for(const c of crossingList){const candidates=[`${old.origin}:${old.mode}:${c.id}`,`manual:${old.mode}:${c.id}`,`manual:car:${c.id}`,`manual:walk:${c.id}`];for(const k of candidates){const v=old.minutes?.[k];if(Number.isFinite(v)&&v>=0&&v<=45){pref.minutes[c.id]=v;break}}}}}}catch{}if(!crossingList.some(x=>x.id===pref.crossing))pref.crossing='serpentine';if(!['car','walk','bike','manual'].includes(pref.mode))pref.mode='car';if(!['home','work','current'].includes(pref.origin))pref.origin='home';let snap=null,current=null,routeTime=null,routeKey='',lastRoute=0,request=0,locating=false;const now=()=>Date.now()/1000;const key=()=>[pref.origin,pref.mode,pref.crossing].join(':');function persist(){try{localStorage.setItem('crossingwatch.v4',JSON.stringify(pref))}catch{}}function point(){return pref.origin==='current'?current:pref.points[pref.origin]}function valid(p){return p&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180}function crossing(){return (snap?.crossings||crossingList).find(x=>x.id===pref.crossing)||crossingList[0]}function distance(a,b){const r=Math.PI/180,dlat=(b.lat-a.lat)*r,dlon=(b.lon-a.lon)*r;return 6371*2*Math.asin(Math.min(1,Math.sqrt(Math.sin(dlat/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dlon/2)**2)))}const speeds={car:18,walk:4.5,bike:15};function travel(){if(pref.mode==='manual'){const manual=pref.minutes[pref.crossing];return Number.isFinite(manual)&&manual>=0&&manual<=45?{minutes:manual,basis:'Manual travel time'}:null;}if(routeKey===key()&&routeTime!==null)return {minutes:routeTime,basis:'Routed estimate · no traffic'};const p=point();if(!valid(p))return null;const d=distance(p,crossing());return {minutes:Math.max(1,Math.ceil(d*1.35/speeds[pref.mode]*60)),basis:'Rough distance estimate · not a routed ETA'}}function selectUI(){const manual=pref.mode==='manual';$('crossing-select').value=pref.crossing;document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===pref.mode)));document.querySelectorAll('[data-origin]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.origin===pref.origin)));$('manualPanel').classList.toggle('hidden',!manual);$('originPanel').classList.toggle('hidden',manual);const p=point();$('originStatus').textContent=valid(p)?(pref.origin==='current'?'Location available for this session':'Saved on this device'):'Location not set';$('lat').value=valid(p)?p.lat.toFixed(6):'';$('lon').value=valid(p)?p.lon.toFixed(6):'';$('minutes').value=pref.minutes[pref.crossing]??'';$('manualStatus').textContent=Number.isFinite(pref.minutes[pref.crossing])?'Saved for '+crossing().name+'.':'Saved separately for each crossing.';$('route').disabled=manual||!valid(p);render()}
 function change(){routeTime=null;routeKey='';request++;persist();selectUI()}$('crossing-select').onchange=e=>{const id=e.currentTarget.value;if(crossingList.some(c=>c.id===id)&&id!==pref.crossing){pref.crossing=id;change()}};document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{pref.mode=b.dataset.mode;change();if(pref.mode!=='manual'&&pref.origin==='current'&&!current)locate()});document.querySelectorAll('[data-origin]').forEach(b=>b.onclick=()=>{pref.origin=b.dataset.origin;change();if(pref.origin==='current'&&!current)locate()});function locate(){if(locating||pref.mode==='manual')return;if(!navigator.geolocation){$('originStatus').textContent='Location unavailable; select Manual to enter travel time.';return}const target=pref.origin;locating=true;$('originStatus').textContent='Requesting location…';navigator.geolocation.getCurrentPosition(p=>{locating=false;const v={lat:p.coords.latitude,lon:p.coords.longitude};if(target==='current')current=v;else pref.points[target]=v;change()},e=>{locating=false;$('originStatus').textContent='Location unavailable: '+e.message;$('settings').open=true},{enableHighAccuracy:false,timeout:12000,maximumAge:30000})}$('locate').onclick=locate;$('savePoint').onclick=()=>{if(pref.mode==='manual')return;const p={lat:$('lat').valueAsNumber,lon:$('lon').valueAsNumber};if(!valid(p)){alert('Enter valid coordinates.');return}if(pref.origin==='current')current=p;else pref.points[pref.origin]=p;change()};$('clearPoint').onclick=()=>{if(pref.origin==='current')current=null;else delete pref.points[pref.origin];change()};$('saveMinutes').onclick=()=>{const v=$('minutes').valueAsNumber;if(!Number.isInteger(v)||v<0||v>45){$('manualStatus').textContent='Enter a whole number from 0 to 45.';return}pref.minutes[pref.crossing]=v;change()};$('minutes').addEventListener('keydown',e=>{if(e.key==='Enter')$('saveMinutes').click()});$('forget').onclick=()=>{pref=defaults();current=null;change();try{localStorage.removeItem('crossingwatch.v3')}catch{}};$('route').onclick=async()=>{if(pref.mode==='manual'||Date.now()-lastRoute<1500)return;const p=point(),c=crossing();if(!valid(p))return;if(!confirm('Send these coordinates to the external routing service?'))return;lastRoute=Date.now();const token=++request,k=key();$('route').disabled=true;$('originStatus').textContent='Calculating route…';try{const mode={walk:'foot',bike:'bike',car:'car'}[pref.mode];const u=`https://routing.openstreetmap.de/routed-${mode}/route/v1/driving/${p.lon},${p.lat};${c.lon},${c.lat}?overview=false&steps=false`;const data=await fetchDeadline(u);const duration=data.routes?.[0]?.duration;if(!Number.isFinite(duration))throw Error('No route');if(token!==request)return;routeTime=Math.ceil(duration/60);routeKey=k;$('originStatus').textContent='Route estimated · approximate crossing pin';render()}catch(e){if(token===request)$('originStatus').textContent='Routing unavailable; use local estimate or Manual.'}finally{if(token===request)$('route').disabled=pref.mode==='manual'||!valid(point())}};
 async function fetchDeadline(url, options={}){
  const controller=new AbortController();
@@ -276,7 +277,7 @@ const riskStart=x=>x.riskStart??x.start,riskEnd=x=>x.riskEnd??x.end;
 const displayHorizon=30*60;
 function trainCount(x){
  const n=Array.isArray(x.trains)?x.trains.length:x.nominalCount;
- return n===1||n===2?n:0;
+ return n===1||n===2||n===3?n:0;
 }
 function periods(w){
  const out=[];
@@ -318,12 +319,14 @@ function drawTimeline(windows,t,arrival,available){
    for(const x of events.starts)active.add(x);
    previous=time;
  }
+ let triple=false;
  for(const part of parts){
    const count=part.x?trainCount(part.x):0;
    // Small slivers still get the color. The schedule always shows the count.
    const label=count&&longest.get(part.x)===part&&part.duration>=90?String(count):'';
    const band=node('i',label,part.x?'chart-band':'chart-band uncertain');
    if(count)band.dataset.trains=String(count);
+   if(count===3)triple=true;
    band.style.left=pc(part.start-t);band.style.width=pc(part.duration);track.append(band);
  }
  const mark=available&&arrival!==null&&arrival>=t&&arrival<stop;
@@ -331,6 +334,7 @@ function drawTimeline(windows,t,arrival,available){
    const n=node('b',null,'chart-arrival');n.style.left=pc(arrival-t);track.append(n);
  }
  $('chart-arrival-key').classList.toggle('hidden',!mark);
+ $('chart-triple-key').classList.toggle('hidden',!triple);
  return overlap;
 }
 function render(){
@@ -404,7 +408,7 @@ function render(){
    if(x.breakBefore&&!limited&&!provisional&&!reconnecting&&x.cycles===1)line.append(node('p',`Estimated ${x.breakBefore}-second break before this delay`,'break-note'));
    const label=x.cycles>1?`Around ${fmt(x.start)}`:`${fmt(x.start)} – ${fmt(x.end)}`;
    const row=node('div','','row');row.append(node('span',label));
-   if(x.cycles===1&&x.trainCount)row.append(node('span',x.trainCount===1?'1 train':'2 trains','window-trains'));
+   if(x.cycles===1&&x.trainCount)row.append(node('span',x.trainCount===1?'1 train':`${x.trainCount} trains`,'window-trains'));
    line.append(row);list.append(line);
  }
 }

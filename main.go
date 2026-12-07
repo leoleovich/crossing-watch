@@ -34,11 +34,21 @@ type Crossing struct {
 	Lead int64   `json:"-"`
 }
 
-// Approximate corridor positions, not surveyed or signalling distances. Station-adjacent
-// crossings use locally reported ordering: Lansdowne north of its station,
-// Sandymount south of its station. Exact distances and map pins remain unverified.
-var crossings = []Crossing{{"lansdowne", "Lansdowne Road", 1.72, 53.3341, -6.2295, 135}, {"serpentine", "Serpentine Avenue", 2.22, 53.33047, -6.22438, 150}, {"sandymount", "Sandymount Avenue", 2.62, 53.3282, -6.2217, 150}, {"sydney", "Sydney Parade Avenue", 3.57, 53.3211, -6.2119, 150}, {"merrion", "Merrion Gates", 4.38, 53.316411, -6.204946, 150}}
-var stations = map[string]float64{"CNLLY": -1.6, "TARA": -0.75, "PERSE": 0, "GCDK": 1, "LDWNE": 1.8, "SMONT": 2.55, "SIDNY": 3.65, "BTSTN": 5.5, "BROCK": 6.7, "SEAPT": 7.6, "SHILL": 8.6, "DLERY": 9.4}
+// Distances along the mapped rail corridor from the Pearse GTFS reference.
+// Crossing and stop points are projected onto the NTA DART track shape.
+// These are map measurements, not surveyed positions or signalling distances.
+var crossings = []Crossing{
+	{"lansdowne", "Lansdowne Road", 1.647, 53.3340625, -6.2290937, 135},
+	{"serpentine", "Serpentine Avenue", 2.141, 53.3305668, -6.2244976, 150},
+	{"sandymount", "Sandymount Avenue", 2.535, 53.3277743, -6.2208420, 150},
+	{"sydney", "Sydney Parade Avenue", 3.506, 53.3209402, -6.2117572, 150},
+	{"merrion", "Merrion Gates", 4.183, 53.3163946, -6.2049591, 150},
+}
+var stations = map[string]float64{
+	"CNLLY": -1.241, "TARA": -.633, "PERSE": 0, "GCDK": .820,
+	"LDWNE": 1.663, "SMONT": 2.519, "SIDNY": 3.527, "BTSTN": 5.146,
+	"BROCK": 6.502, "SEAPT": 7.495, "SHILL": 8.451, "DLERY": 9.684,
+}
 
 type Board struct {
 	XMLName xml.Name `xml:"ArrayOfObjStationData"`
@@ -71,6 +81,7 @@ type Train struct {
 	ETA         int64  `json:"eta"`
 	Uncertainty int64  `json:"uncertainty"`
 	Basis       string `json:"basis"`
+	PassThrough bool   `json:"passThrough,omitempty"`
 }
 type Window struct {
 	Start                int64   `json:"start"`

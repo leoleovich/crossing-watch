@@ -42,7 +42,7 @@ func TestOpposingPairsEvenWithExpress(t *testing.T) {
 	c := crossings[0]
 	ts := []Train{{ID: "1", Direction: "N", Kind: "DART", ETA: 1100}, {ID: "2", Direction: "S", Kind: "DART", ETA: 1180}, {ID: "3", Direction: "S", Kind: "InterCity", ETA: 1260}, {ID: "4", Direction: "N", Kind: "DART", ETA: 1300}}
 	w := disruptions(c, ts, 1000)
-	if len(w) != 2 || len(w[0].Trains) != 2 || len(w[1].Trains) != 2 || w[1].Trains[0].ID != "3" {
+	if len(w) != 3 || len(w[0].Trains) != 1 || len(w[1].Trains) != 1 || len(w[2].Trains) != 2 || w[2].Trains[0].ID != "3" {
 		t.Fatal(w)
 	}
 }
@@ -64,8 +64,11 @@ func TestExpiredNominalStillUncertain(t *testing.T) {
 func TestReopeningGapFitsWithoutMovingTrains(t *testing.T) {
 	c := crossings[0]
 	for _, tc := range []struct{ eta, end, start, gap int64 }{
-		{1150, 1129, 1149, 20}, // Prior release must move earlier.
-		{1170, 1145, 1165, 20}, // Keep nominal prior release.
+		{1150, 1145, 1015, 0},  // Below the operational minimum.
+		{1153, 1145, 1018, 0},  // One second short.
+		{1154, 1108, 1128, 20}, // Exact operational minimum for same direction.
+		{1159, 1113, 1133, 20}, // Under a minute is possible in the same direction.
+		{1170, 1124, 1144, 20}, // Release moves earlier to leave enough time to lower.
 		{1400, 1145, 1265, 0},  // Retain a naturally longer interval.
 		{1120, 1145, 985, 0},   // Passage estimates too close.
 	} {
@@ -81,6 +84,72 @@ func TestUnresolvedAdjacentCyclesDoNotCoverEarlierBreak(t *testing.T) {
 	c := crossings[0]
 	w := disruptions(c, []Train{{ID: "a", Direction: "N", ETA: 1100}, {ID: "b", Direction: "N", ETA: 1170}, {ID: "c", Direction: "N", ETA: 1175}}, 1000)
 	if len(w) != 3 || w[1].Start-w[0].End != 20 || w[2].Start < w[1].Start || w[2].EstimatedBreakBefore != 0 {
+		t.Fatal(w)
+	}
+}
+
+func TestOpposingPassagesSuppressEvenNaturalGapUntilMinute(t *testing.T) {
+	c := Crossing{Lead: 1}
+	w := disruptions(c, []Train{{ID: "a", Direction: "N", ETA: 1100}, {ID: "b", Direction: "S", ETA: 1159}}, 1000)
+	if len(w) != 2 || w[1].Start != w[0].End || w[1].RiskStart > w[1].Start || w[1].EstimatedBreakBefore != 0 {
+		t.Fatal(w)
+	}
+}
+
+func TestNonstopExpressThenFollowingDART(t *testing.T) {
+	preceding := Train{ID: "1", ETA: 1040, Direction: "N", Kind: "DART"}
+	express := Train{ID: "2", ETA: 1100, Direction: "S", Kind: "Train", PassThrough: true}
+	dart := Train{ID: "3", ETA: 1150, Direction: "S", Kind: "DART"}
+	extra := Train{ID: "4", ETA: 1160, Direction: "N", Kind: "DART"}
+	c := crossings[0]
+	w := disruptions(c, []Train{dart, express}, 1000)
+	if len(w) != 1 || w[0].NominalCount != 2 {
+		t.Fatal(w)
+	}
+	w = disruptions(c, []Train{dart, express, preceding, extra}, 1000)
+	if len(w) != 2 || w[0].NominalCount != 3 || w[1].NominalCount != 1 || w[1].EstimatedBreakBefore != 0 {
+		t.Fatal(w)
+	}
+	w = disruptions(c, []Train{dart, express, extra}, 1000)
+	if len(w) != 1 || w[0].NominalCount != 3 {
+		t.Fatal(w)
+	}
+	dart.ETA = 1190 // only 19 seconds open after normal release and before lowering
+	w = disruptions(c, []Train{dart, express}, 1000)
+	if len(w) != 1 || w[0].NominalCount != 2 {
+		t.Fatal(w)
+	}
+	dart.ETA = 1191 // first spacing where the standard release supports a full 20-second gap
+	w = disruptions(c, []Train{dart, express}, 1000)
+	if len(w) != 2 || w[1].EstimatedBreakBefore != 20 || w[0].End != express.ETA+releaseEstimate {
+		t.Fatal(w)
+	}
+	dart.ETA = 1150
+	extra.ETA = 1211 // opposite from the DART, must split despite existing exception
+	w = disruptions(c, []Train{dart, express, extra}, 1000)
+	if len(w) != 2 || w[0].NominalCount != 2 || w[1].EstimatedBreakBefore != 20 {
+		t.Fatal(w)
+	}
+	express.PassThrough = false // public service name alone is not evidence
+	dart.ETA = 1150
+	w = disruptions(c, []Train{dart, express, preceding}, 1000)
+	if len(w) != 2 || w[0].NominalCount != 2 || w[1].EstimatedBreakBefore != 0 {
+		t.Fatal(w)
+	}
+}
+
+func TestOpposingPairRemainsTogetherAt60ButFitsReopeningAt61(t *testing.T) {
+	c := crossings[0]
+	a := Train{ID: "a", ETA: 1100, Direction: "N"}
+	b := Train{ID: "b", ETA: 1160, Direction: "S"}
+	w := disruptions(c, []Train{a, b}, 1000)
+	if len(w) != 1 || w[0].NominalCount != 2 {
+		t.Fatal(w)
+	}
+	b.ETA = 1161
+	w = disruptions(c, []Train{a, b}, 1000)
+	if len(w) != 2 || w[1].EstimatedBreakBefore != 20 || w[0].End != 1115 || w[1].Start != 1135 ||
+		w[0].Trains[0].ETA != a.ETA || w[1].Trains[0].ETA != b.ETA {
 		t.Fatal(w)
 	}
 }

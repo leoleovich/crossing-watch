@@ -1,29 +1,71 @@
 package main
 
-import "sort"
-
-const (
-	releaseEstimate   = int64(45)
-	reopeningEstimate = int64(20)
+import (
+	"sort"
+	"strings"
 )
 
-// One train in each direction may share a cycle. ETA order is fixed before
-// predicting gate timing; directional pairing is a model assumption.
+const (
+	releaseEstimate        = int64(45)
+	reopeningEstimate      = int64(20)
+	opposingPassageMinimum = int64(60)
+	raisingReserve         = int64(8)
+	loweringReserve        = int64(26)
+)
+
+func opposite(a, b Train) bool {
+	return a.Direction == "N" && b.Direction == "S" || a.Direction == "S" && b.Direction == "N"
+}
+
+func expressThenDART(lead, follow Train) bool {
+	return lead.PassThrough && !strings.EqualFold(lead.Kind, "DART") && strings.EqualFold(follow.Kind, "DART") &&
+		(lead.Direction == "N" || lead.Direction == "S") && lead.Direction == follow.Direction &&
+		follow.ETA > lead.ETA && follow.ETA-lead.ETA < releaseEstimate+reopeningEstimate+loweringReserve
+}
+
+// Default to an opposing pair. An observed non-stopping express closely
+// followed by a DART can form a same-direction pair, or add one train to a
+// cycle that also contains an opposing service. Never extend beyond three.
 func canJoin(w Window, tr Train, c Crossing) bool {
-	if len(w.Trains) != 1 || tr.ETA-c.Lead > w.End {
+	if len(w.Trains) == 0 || len(w.Trains) >= 3 || tr.ETA-c.Lead > w.End {
 		return false
 	}
-	prev := w.Trains[0].Direction
-	return prev == "N" && tr.Direction == "S" || prev == "S" && tr.Direction == "N"
+	prev := w.Trains[len(w.Trains)-1]
+	if len(w.Trains) == 1 {
+		return (opposite(prev, tr) && !canFitReopening(prev, tr)) || expressThenDART(prev, tr)
+	}
+	first := w.Trains[0]
+	if expressThenDART(prev, tr) && opposite(first, prev) {
+		return true
+	}
+	return expressThenDART(first, prev) && opposite(prev, tr) && !canFitReopening(prev, tr)
+}
+
+func canFitReopening(prev, next Train) bool {
+	delta := next.ETA - prev.ETA
+	return delta >= raisingReserve+reopeningEstimate+loweringReserve &&
+		(!opposite(prev, next) || delta > opposingPassageMinimum)
 }
 
 // Fit the nominal reopening between adjacent cycles without moving train ETAs
-// or narrowing their risk envelopes. Prefer the previous train's nominal
-// release, bounded by the published crossing forecasts. If even a 20-second
-// gap cannot fit between the two passages, leave the timing unresolved.
+// or narrowing their risk envelopes. The modeled one-minute floor applies
+// only to opposing trains, with reopening possible above a minute. All trains
+// need room for raising, opening and lowering.
+// These are estimate reserves, not claims about the physical gate state.
 func fitReopenings(ws []Window) {
 	for i := 1; i < len(ws); i++ {
 		prev, next := &ws[i-1], &ws[i]
+		last := prev.Trains[len(prev.Trains)-1]
+		first := next.Trains[0]
+		if !canFitReopening(last, first) {
+			// Suppress even a natural nominal gap; these cycles cannot support
+			// a reopening estimate. Don't cover a break before the prior cycle.
+			next.Start = min(max(next.Start, prev.Start), prev.End)
+			next.RiskStart = min(next.RiskStart, next.Start)
+			continue
+		}
+		next.Start = min(next.Start, first.ETA-loweringReserve)
+		next.RiskStart = min(next.RiskStart, next.Start)
 		gap := next.Start - prev.End
 		if gap >= reopeningEstimate {
 			if gap == reopeningEstimate {
@@ -31,15 +73,7 @@ func fitReopenings(ws []Window) {
 			}
 			continue
 		}
-		last := prev.Trains[len(prev.Trains)-1].ETA
-		first := next.Trains[0].ETA
-		if first-last < reopeningEstimate+2 {
-			// Keep this unresolved window from extending backwards across
-			// a break already fitted before the previous cycle.
-			next.Start = max(next.Start, prev.Start)
-			continue
-		}
-		prev.End = min(prev.End, first-reopeningEstimate-1)
+		prev.End = max(last.ETA+raisingReserve, min(prev.End, first.ETA-loweringReserve-reopeningEstimate))
 		next.Start = prev.End + reopeningEstimate
 		next.EstimatedBreakBefore = reopeningEstimate
 	}

@@ -146,7 +146,7 @@ func estimate(rows []Row) map[string][]Train {
 				unc = 150
 				basis = "Single station estimate"
 			}
-			out[c.ID] = append(out[c.ID], Train{id, a.Code, dir, kind, eta, unc, basis})
+			out[c.ID] = append(out[c.ID], Train{id, a.Code, dir, kind, eta, unc, basis, false})
 		}
 	}
 	return out

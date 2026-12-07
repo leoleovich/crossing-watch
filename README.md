@@ -7,7 +7,19 @@ A mobile-first journey planner estimating road delays at five South Dublin DART 
 
 The app estimates delays from public Irish Rail passenger-train data. It does **not** observe barrier state, guarantee open gaps, or model vehicle queues. Always obey crossing signals and barriers. Check the forecast before leaving, not while driving.
 
-Choose a crossing to see the next 30 minutes without setting up a trip. Each predicted gate cycle includes at most one train per direction. If estimates are too close together, the forecast fits a 20-second reopening between cycles where the train timings allow it. If it cannot fit one, it shows no reopening time and explains the uncertainty once above the schedule. These are estimates, not live gate readings. **Check my arrival** is optional. **Share** sends only the app’s public address, never saved places or trip settings.
+Choose a crossing to see the next 30 minutes without setting up a trip. A forecast only shows a short reopening between opposite-direction trains if their predicted passages are more than 60 seconds apart and there is room for the barriers to rise, stay fully open, and close again. The 60-second threshold is a forecast assumption, not a railway operating rule. Same-direction trains are evaluated separately; a positively identified non-stopping service closely followed by a DART can share a delay, including a rare three-train cycle with an opposing service. When no break can be fitted between separate estimates, no reopening is shown. **Check my arrival** is optional. **Share** sends only the app’s public address, never saved places or trip settings.
+
+## Track positions
+
+The model measures along the [NTA Irish Rail GTFS](https://data.gov.ie/dataset/nta-gtfs) DART route shape, using Dublin Pearse as zero. Level-crossing intersections and mapped stop positions are projected onto that rail polyline, rather than measured as straight-line distances. Crossing and stop-position mapping © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Adjacent track shapes give consistent crossing positions; these are mapped station reference points, not train-specific stopping or signalling points.
+
+| Crossing | Distance along track from Pearse | Mapped adjacent station reference |
+| --- | ---: | --- |
+| Lansdowne Road | 1,647 m | 16 m north of Lansdowne Road |
+| Serpentine Avenue | 2,141 m | 478 m south of Lansdowne Road, 378 m north of Sandymount |
+| Sandymount Avenue | 2,535 m | 16 m south of Sandymount |
+| Sydney Parade Avenue | 3,506 m | 21 m north of Sydney Parade |
+| Merrion Gates | 4,183 m | 656 m south of Sydney Parade, 963 m north of Booterstown |
 
 ## Run locally
 

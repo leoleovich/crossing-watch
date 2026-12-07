@@ -327,3 +327,15 @@ test('a successful server response reporting unavailable replaces a cached forec
   assert.equal(elements.get('feed').textContent,'Train data unavailable');
   assert.equal(elements.get('timeline').children.filter(n=>n.tag==='i').length,0);
 });
+test('a modeled three-train cycle shows three trains and its own graph color', () => {
+  const x={...windowAt(0,195,255), nominalCount:3, trains:[
+    {direction:'S',kind:'Intercity'}, {direction:'N',kind:'DART'}, {direction:'S',kind:'DART'}
+  ]};
+  const v=render([x],base);
+  assert.equal(v.rows.length,1);
+  assert.match(v.listed,/3 trains/);
+  assert.equal(v.bands[0].textContent,'3');
+  assert.equal(v.bands[0].dataset.trains,'3');
+  assert.equal(v.elements.get('chart-triple-key').classList.contains('hidden'),false);
+  assert.equal(render([windowAt(0,195,255)],base).elements.get('chart-triple-key').classList.contains('hidden'),true);
+});

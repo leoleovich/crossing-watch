@@ -682,7 +682,7 @@ func boardOnlyCrossing(x *TrackedTrain, c Crossing, now int64, downstreamOfHold 
 	if kind == "" {
 		kind = "Train"
 	}
-	return Train{x.ID, x.Code, x.Direction, kind, eta, 150, basis}, true
+	return Train{x.ID, x.Code, x.Direction, kind, eta, 150, basis, false}, true
 }
 
 // A missing service is not proof of a clear crossing. Keep its uncertainty
@@ -949,7 +949,8 @@ func (t *Tracker) predictions(now int64) (map[string][]Train, TrackerStats) {
 				if kind == "" {
 					kind = "Train"
 				}
-				out[c.ID] = append(out[c.ID], Train{x.ID, x.Code, x.Direction, kind, eta, unc, basis})
+				out[c.ID] = append(out[c.ID], Train{x.ID, x.Code, x.Direction, kind, eta, unc, basis,
+					!p.Unresolved && !p.InferredDeparture && passThroughAtCrossing(x, c, now)})
 				break
 			}
 		}
