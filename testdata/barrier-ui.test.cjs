@@ -339,3 +339,8 @@ test('a modeled three-train cycle shows three trains and its own graph color', (
   assert.equal(v.elements.get('chart-triple-key').classList.contains('hidden'),false);
   assert.equal(render([windowAt(0,195,255)],base).elements.get('chart-triple-key').classList.contains('hidden'),true);
 });
+test('the footer omits display mode and diagnostic links but keeps a forecast disclaimer', () => {
+  const footer = html.match(/<footer[\s\S]*?<\/footer>/)[0];
+  assert.doesNotMatch(footer, /Always obey crossing signals|>Demo<|>Live<|Feed diagnostics/);
+  assert.match(html, /Estimates from train data, not live barrier status/);
+});
