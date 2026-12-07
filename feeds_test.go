@@ -44,7 +44,7 @@ func TestFullPollWithMockedPublicFeeds(t *testing.T) {
 	})}
 	s := &Store{tracker: NewTracker()}
 	s.poll(context.Background())
-	if s.snap.Mode != "live" || s.snap.Stats.Tracked != 1 || s.snap.Stats.MovementFresh != 1 || s.snap.Stats.Held != 1 || len(s.snap.Windows["serpentine"]) == 0 {
+	if s.snap.Mode != "live" || s.snap.Stats.Tracked != 1 || s.snap.Stats.MovementFresh != 1 || s.snap.Stats.Held != 1 || len(s.snap.Windows["serpentine"]) != 0 || !hasID(s.snap.CrossingConflicts["serpentine"], trainID("E100", date, now.Unix())) {
 		t.Fatalf("unexpected snapshot %+v", s.snap)
 	}
 }

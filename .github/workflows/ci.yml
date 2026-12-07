@@ -33,5 +33,7 @@ jobs:
         run: node --test testdata/barrier-ui.test.cjs
       - name: Deployment script tests
         run: bash testdata/deploy-test.sh
+      - name: Automatic deployment tests
+        run: bash testdata/auto-deploy-test.sh
       - name: Build
         run: CGO_ENABLED=0 go build -trimpath -o crossing-watch .

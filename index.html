@@ -70,18 +70,18 @@ label, .group-label { display: block; margin-bottom: 7px; }
 }
 .chart-track[aria-disabled="true"] { background: var(--line); }
 .chart-band { position: absolute; top: 3px; bottom: 3px; background: var(--delay-band); }
-.chart-band.uncertain, .chart-swatch.uncertain {
+.chart-band.uncertain {
   background: repeating-linear-gradient(135deg, var(--delay-band) 0 3px, var(--paper) 3px 6px);
 }
 .chart-ticks, .chart-key { display: flex; gap: 4px 10px; color: var(--sub); font-size: .7rem; }
 .chart-ticks { justify-content: space-between; margin-top: 3px; font-variant-numeric: tabular-nums; }
 .chart-key { flex-wrap: wrap; margin-top: 5px; }
+.chart-note { color: var(--sub); font-size: .75rem; margin-top: 5px; }
 .chart-key span { display: inline-flex; align-items: center; gap: 4px; }
 .chart-swatch { width: 10px; height: 7px; border-radius: 1px; background: var(--delay-band); }
 .chart-arrival { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--fg); z-index: 1; }
 .chart-swatch.arrival { width: 2px; height: 9px; background: var(--fg); }
 .schedule { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
-.schedule .note { margin: 0 0 8px; }
 .section-top { margin-bottom: 7px; align-items: baseline; flex-wrap: wrap; gap: 3px 10px; }
 .section-top > * { min-width: 0; }
 button, input, select {
@@ -196,9 +196,10 @@ a { color: var(--accent); }
       <p id="explain" class="muted"></p>
       <small id="arrival" class="hidden"></small>
       <div class="chart">
-        <div id="timeline" class="chart-track" role="img" aria-disabled="true" aria-label="Road-delay forecast for the next 30 minutes. See times below. Blank areas do not indicate the barrier is open."></div>
+        <div id="timeline" class="chart-track" role="img" aria-disabled="true" aria-label="Road-delay forecast for the next 30 minutes. See times below. Striped areas have no clear reopening estimate. Blank areas do not indicate the barrier is open."></div>
         <div class="chart-ticks" aria-hidden="true"><span>Now</span><span>+10 min</span><span>+20 min</span><span>+30 min</span></div>
-        <div class="chart-key"><span><i class="chart-swatch" aria-hidden="true"></i>Estimated delay</span><span id="chart-uncertain-key" class="hidden"><i class="chart-swatch uncertain" aria-hidden="true"></i>Timing uncertain</span><span id="chart-arrival-key" class="hidden"><i class="chart-swatch arrival" aria-hidden="true"></i>Your arrival</span></div>
+        <div class="chart-key"><span><i class="chart-swatch" aria-hidden="true"></i>Estimated delay</span><span id="chart-arrival-key" class="hidden"><i class="chart-swatch arrival" aria-hidden="true"></i>Your arrival</span></div>
+        <p id="chart-note" class="chart-note hidden"></p>
       </div>
       <section class="schedule" aria-labelledby="schedule-label">
         <div class="section-top"><h2 id="schedule-label">Estimated road delays</h2><small>Next 30 min · Dublin time</small></div>
@@ -216,7 +217,7 @@ a { color: var(--accent); }
   </div>
   <footer class="footer">
     <p>Always obey crossing signals.</p>
-    <div class="footer-links"><span>v0.5.17</span><a href="/api/debug">Feed diagnostics</a><a href="?demo=1">Demo</a><a href="?">Live</a><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
+    <div class="footer-links"><span>v0.5.18</span><a href="/api/debug">Feed diagnostics</a><a href="?demo=1">Demo</a><a href="?">Live</a><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
   </footer>
 </main>
 <script>
@@ -296,8 +297,8 @@ function drawTimeline(windows,t,arrival,available){
  if(mark){
    const n=node('b',null,'chart-arrival');n.style.left=pc(arrival-t);track.append(n);
  }
- $('chart-uncertain-key').classList.toggle('hidden',!overlap);
  $('chart-arrival-key').classList.toggle('hidden',!mark);
+ return overlap;
 }
 function render(){
  const t=now(),v=travel(),a=v?t+v.minutes*60:null;
@@ -308,7 +309,13 @@ function render(){
  const nominal=windows.filter(x=>x.end>t).sort((a,b)=>a.start-b.start||a.end-b.end);
  const p=periods(nominal);
  const visible=p.filter(x=>x.start<t+displayHorizon);
- drawTimeline(nominal,t,fresh?a:null,fresh||provisional);
+ const overlap=drawTimeline(nominal,t,fresh?a:null,fresh||provisional);
+ const hasEstimates=(fresh||provisional)&&visible.length>0;
+ const incomplete=hasEstimates&&(limited||provisional);
+ const unsettled=hasEstimates&&visible.some(x=>x.cycles>1);
+ const chartNote=$('chart-note');
+ chartNote.textContent=[incomplete?'Some train times are missing.':'',unsettled?(overlap?'Striped estimates have no clear reopening time.':'Some reopening times aren’t known.'):''].filter(Boolean).join(' ');
+ chartNote.classList.toggle('hidden',!chartNote.textContent);
  const breaks=p.filter(x=>x.breakBefore&&x.cycles===1).map(x=>({start:x.start-x.breakBefore,end:x.start,seconds:x.breakBefore}));
  $('updated').textContent=snap?.fetched?(snap.mode==='demo'?'Example only':`Updated ${Math.max(0,Math.floor(t-snap.fetched))}s ago`):'';
  $('arrival').textContent=v?`Arrive around ${fmt(a)} · ${v.minutes} min`:'';$('arrival').title=v?.basis||'';
@@ -331,12 +338,12 @@ function render(){
  }
  if(limited||provisional){
    const next=visible[0];
-   if(v)say('Arrival timing uncertain','The schedule below may be incomplete.',true);
+   if(v)say('Arrival timing uncertain',hasEstimates?'':'Some train times are missing.',true);
    else if(next)say(next.start<=t?'Delay possible now':`Next estimated delay: ${fmt(next.start)}`,'',true);
    else say('Timing uncertain','Some train times are missing.',true);
  }else if(!v){
    const next=visible[0], uncertainNow=windows.some(x=>riskStart(x)<=t&&t<riskEnd(x));
-   if(next&&next.cycles>1)say(next.start<=t?'Delay expected now':`Delay expected in ~${mins(next.start-t)} min`,'Reopening time uncertain.',true);
+   if(next&&next.cycles>1)say(next.start<=t?'Delay expected now':`Delay expected in ~${mins(next.start-t)} min`,'',true);
    else if(breaks.some(x=>x.start<=t&&t<x.end))say('Short break estimated','Another delay could follow shortly.',true);
    else if(next&&next.start<=t)say('Delay expected now',`Estimated until ${fmt(next.end)}.`,true);
    else if(next)say(`Delay expected in ~${mins(next.start-t)} min`,`${fmt(next.start)}–${fmt(next.end)}`,true);
@@ -348,7 +355,7 @@ function render(){
    const core=p.find(x=>x.start<=a&&a<x.end);
    const buffer=v.basis.startsWith('Rough')?120:60;
    const uncertain=windows.some(x=>riskStart(x)<=a+buffer&&riskEnd(x)>a-buffer);
-   if(core&&core.cycles>1)say('Delay possible at your arrival','Reopening time uncertain.',true);
+   if(core&&core.cycles>1)say('Delay possible at your arrival',a>=t+displayHorizon?'Reopening time uncertain.':'',true);
    else if(core)say(`Possible wait ~${mins(core.end-a)} min`,`Estimated at ${fmt(a)}.`,true);
    else if(breaks.some(x=>x.start<=a&&a<x.end))say('Short break estimated',`Around your ${fmt(a)} arrival. Timing may change.`,true);
    else if(uncertain)say('Timing uncertain',`A delay is possible around ${fmt(a)}.`,true);
@@ -358,13 +365,11 @@ function render(){
    list.textContent=provisional||limited?'No reliable estimate.':'No delays estimated in the next 30 minutes.';
    return;
  }
- if(provisional||limited)list.append(node('p','Some train times are missing. Delays may change.','note'));
  for(const x of visible){
    const line=node('div','','window');
    if(x.breakBefore&&!limited&&!provisional&&x.cycles===1)line.append(node('p',`Estimated ${x.breakBefore}-second break before this delay`,'break-note'));
    const label=x.cycles>1?`Around ${fmt(x.start)}`:`${fmt(x.start)} – ${fmt(x.end)}`;
    const row=node('div','','row');row.append(node('span',label));
-   if(x.cycles>1)row.append(node('span','Reopening time uncertain'));
    line.append(row);list.append(line);
  }
 }

@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# One-time opt-in on the VPS. Uses no credentials and does not change the app unit.
+set -Eeuo pipefail
+
+die() { printf 'install-auto-deploy: %s\n' "$*" >&2; exit 1; }
+
+if [[ ${1:-} == --help ]]; then
+  cat <<'HELP'
+Run once from the existing root-owned main checkout: sudo ./install-auto-deploy
+Installs a five-minute timer that deploys only the exact main commit with passing push CI.
+This trusts code from the public GitHub main branch to run as the existing app service;
+tests and builds run as a separate non-login user. No token or SSH access is needed.
+Logs: sudo journalctl -u crossing-watch-auto-deploy.service -n 50
+Disable: sudo systemctl disable --now crossing-watch-auto-deploy.timer
+HELP
+  exit 0
+fi
+[[ $# == 0 ]] || die "Usage: sudo ./install-auto-deploy"
+[[ $EUID == 0 ]] || die "Run as root, from a root-owned checkout."
+
+for dependency in git curl jq flock systemctl install runuser useradd getent stat find; do
+  command -v "$dependency" >/dev/null || die "Install $dependency before running setup."
+done
+command -v go >/dev/null || [[ -x /usr/local/go/bin/go ]] || die "Go 1.23+ is required."
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+checkout=$(pwd -P)
+[[ $checkout =~ ^/[a-zA-Z0-9._/-]+$ && $checkout != / ]] ||
+  die "The checkout path must be absolute, with no spaces or special characters."
+
+# Do not install a persistent root service reading a checkout another user can replace.
+path=$checkout
+while :; do
+  read -r owner mode < <(stat -c '%u %a' -- "$path")
+  [[ $owner == 0 ]] && (( (8#$mode & 022) == 0 )) ||
+    die "$path must be owned by root and not writable by other users."
+  [[ $path != / ]] || break
+  path=$(dirname -- "$path")
+done
+[[ -d .git && ! -L .git && $(git rev-parse --show-toplevel) == "$checkout" ]] ||
+  die "Setup requires a normal git checkout with a local .git directory."
+unsafe=$(find .git -xdev \( ! -uid 0 -o -perm /022 -o -type l \) -print -quit)
+[[ -z $unsafe ]] || die "Git metadata must not be writable or replaceable by another user: $unsafe"
+[[ $(git symbolic-ref --quiet --short HEAD || true) == main ]] || die "Checkout must be on main."
+origin=$(git remote get-url origin)
+[[ $origin == https://github.com/leoleovich/crossing-watch.git ||
+   $origin == https://github.com/leoleovich/crossing-watch ]] || die "Use the public GitHub HTTPS checkout."
+[[ -z $(git status --porcelain --untracked-files=no) ]] || die "Remove tracked local changes first."
+for f in deploy auto-deploy install-auto-deploy packaging/systemd/crossing-watch-auto-deploy.{service,timer}; do
+  git ls-files --error-unmatch -- "$f" >/dev/null || die "Untracked installer file: $f"
+  [[ -f $f && ! -L $f && $(stat -c '%u' -- "$f") == 0 ]] ||
+    die "Unsafe or missing installer file: $f"
+  mode=$(stat -c '%a' -- "$f")
+  (( (8#$mode & 022) == 0 )) || die "Unsafe permissions for installer file: $f"
+done
+[[ -f /usr/local/bin/crossing-watch && ! -L /usr/local/bin/crossing-watch ]] ||
+  die "First deploy manually to install the app binary."
+systemctl show -p LoadState --value crossing-watch.service | grep -qx loaded ||
+  die "First install the existing crossing-watch.service."
+
+install_dir=/usr/local/libexec/crossing-watch-auto-deploy
+for f in deploy auto-deploy; do
+  if [[ -e "$install_dir/$f" ]]; then
+    [[ -f "$install_dir/$f" && ! -L "$install_dir/$f" ]] &&
+      cmp -s -- "$f" "$install_dir/$f" ||
+      die "Already installed with different code; updates require deliberate operator replacement."
+  fi
+done
+if ! getent passwd crossing-watch-build >/dev/null; then
+  useradd --system --no-create-home --user-group --home-dir /nonexistent \
+    --shell /usr/sbin/nologin crossing-watch-build
+fi
+entry=$(getent passwd crossing-watch-build)
+IFS=: read -r _ _ uid _ _ home shell <<<"$entry"
+[[ $uid != 0 && $home == /nonexistent && $shell == /usr/sbin/nologin ]] ||
+  die "The crossing-watch-build account is not a dedicated non-login user."
+install -d -o root -g root -m 0755 "$install_dir"
+for f in deploy auto-deploy; do
+  if [[ ! -e "$install_dir/$f" ]]; then
+    install -o root -g root -m 0755 "$f" "$install_dir/$f"
+  fi
+done
+unit=$(mktemp)
+trap 'rm -f -- "$unit"' EXIT
+sed "s|@CHECKOUT@|$checkout|g" packaging/systemd/crossing-watch-auto-deploy.service > "$unit"
+install -o root -g root -m 0644 "$unit" /etc/systemd/system/crossing-watch-auto-deploy.service
+install -o root -g root -m 0644 packaging/systemd/crossing-watch-auto-deploy.timer /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now crossing-watch-auto-deploy.timer
+systemctl is-active --quiet crossing-watch-auto-deploy.timer
+printf 'Automatic deployment enabled. Logs: sudo journalctl -u crossing-watch-auto-deploy.service -n 50\n'

@@ -4,7 +4,17 @@ set -Eeuo pipefail
 
 die() { printf 'deploy: %s\n' "$*" >&2; exit 1; }
 
-cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+pinned=''
+if [[ ${1:-} == --checked-revision ]]; then
+  [[ $# == 3 && $2 =~ ^[0-9a-f]{40}$ && $3 == /* ]] ||
+    die "Usage: deploy --checked-revision SHA /absolute/checkout"
+  pinned=$2
+  cd -- "$3"
+elif (( $# == 0 )); then
+  cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+else
+  die "Usage: ./deploy"
+fi
 root=$(git rev-parse --show-toplevel) || die "Run ./deploy from a checkout of the repo."
 cd -- "$root"
 [[ $(git symbolic-ref --quiet --short HEAD || true) == main ]] ||
@@ -27,14 +37,28 @@ flock -n "$lock_fd" || die "Another deploy is running from this checkout."
 
 [[ -z $(git status --porcelain --untracked-files=no) ]] ||
   die "Tracked files have local changes. Commit or stash them first."
-git pull --ff-only origin main
-revision=$(git rev-parse HEAD)
-[[ $revision == "$(git rev-parse FETCH_HEAD)" ]] ||
-  die "Local main has unpublished commits; refusing to deploy."
+if [[ -n $pinned ]]; then
+  git -c core.hooksPath=/dev/null fetch --no-tags origin refs/heads/main
+  revision=$(git rev-parse FETCH_HEAD)
+  [[ $revision == "$pinned" ]] || die "Remote main moved during CI verification; retry next run."
+  git -c core.hooksPath=/dev/null merge --ff-only "$revision"
+  [[ $(git rev-parse HEAD) == "$revision" ]] ||
+    die "Local main has unpublished commits; refusing to deploy."
+  if [[ -f $bin.rev && $(<"$bin.rev") == "$revision" ]]; then
+    printf 'Already deployed %s\n' "$revision"
+    exit 0
+  fi
+else
+  git pull --ff-only origin main
+  revision=$(git rev-parse HEAD)
+  [[ $revision == "$(git rev-parse FETCH_HEAD)" ]] ||
+    die "Local main has unpublished commits; refusing to deploy."
+fi
 
 work=$(mktemp -d)
 stage=''
 backup_tmp=''
+revision_tmp=''
 rollback=0
 admin=()
 if (( EUID != 0 )); then admin=(sudo); fi
@@ -70,10 +94,14 @@ cleanup() {
     else
       printf 'Rollback could not be verified. Check %s and keep %s.prev.\n' "$service" "$bin" >&2
     fi
+    if [[ -n ${DEPLOY_AUTO_FAILED_FILE:-} && -n $pinned ]]; then
+      printf '%s\n' "$revision" > "$DEPLOY_AUTO_FAILED_FILE"
+    fi
     (( code != 0 )) || code=1
   fi
   if [[ -n $stage ]]; then "${admin[@]}" rm -f -- "$stage"; fi
   if [[ -n $backup_tmp ]]; then "${admin[@]}" rm -f -- "$backup_tmp"; fi
+  if [[ -n $revision_tmp ]]; then "${admin[@]}" rm -f -- "$revision_tmp"; fi
   rm -rf -- "$work"
   exit "$code"
 }
@@ -84,11 +112,36 @@ trap 'exit 143' TERM
 printf 'Testing and building %s\n' "$revision"
 mkdir "$work/source"
 git archive "$revision" | tar -xf - -C "$work/source"
-(
-  cd "$work/source"
-  "$go_bin" test ./...
-  CGO_ENABLED=0 "$go_bin" build -trimpath -o "$work/crossing-watch" .
-)
+if [[ -n $pinned && -n ${DEPLOY_BUILD_USER:-} ]]; then
+  [[ $EUID == 0 && $(id -u "$DEPLOY_BUILD_USER") != 0 ]] ||
+    die "Set a dedicated non-root build account for automatic deployment."
+  chmod 0755 "$work" "$work/source"
+  mkdir "$work/build"
+  chown -- "$DEPLOY_BUILD_USER" "$work/build"
+  go_path=$(command -v "$go_bin")
+  (
+    cd "$work/source"
+    runuser -u "$DEPLOY_BUILD_USER" -- env -i PATH=/usr/local/go/bin:/usr/bin:/bin \
+      HOME="$work/build" GOCACHE="$work/build/cache" GOPATH="$work/build/gopath" \
+      GOPROXY=off GOTOOLCHAIN=local "$go_path" test ./...
+    runuser -u "$DEPLOY_BUILD_USER" -- env -i PATH=/usr/local/go/bin:/usr/bin:/bin \
+      HOME="$work/build" GOCACHE="$work/build/cache" GOPATH="$work/build/gopath" \
+      GOPROXY=off GOTOOLCHAIN=local CGO_ENABLED=0 "$go_path" build -trimpath -o "$work/build/crossing-watch" .
+  )
+  # Export as the build account to a root-owned path. The privileged
+  # install must not follow any path the build or its tests can change.
+  runuser -u "$DEPLOY_BUILD_USER" -- timeout 30s \
+    env -i PATH=/usr/bin:/bin cat -- "$work/build/crossing-watch" > "$work/crossing-watch"
+  build="$work/crossing-watch"
+else
+  (
+    cd "$work/source"
+    "$go_bin" test ./...
+    CGO_ENABLED=0 "$go_bin" build -trimpath -o "$work/crossing-watch" .
+  )
+  build="$work/crossing-watch"
+fi
+[[ -s $build && -f $build && ! -L $build ]] || die "Build must produce a regular binary."
 
 if (( ${#admin[@]} )); then sudo -v; fi
 systemctl show -p LoadState --value "$service" | grep -qx loaded ||
@@ -97,7 +150,7 @@ systemctl show -p LoadState --value "$service" | grep -qx loaded ||
 # Keep staging in the destination directory so replacing the binary is atomic.
 stage=$("${admin[@]}" mktemp "${bin}.new.XXXXXX")
 backup_tmp=$("${admin[@]}" mktemp "${bin}.prev.XXXXXX")
-"${admin[@]}" install -m 0755 -- "$work/crossing-watch" "$stage"
+"${admin[@]}" install -m 0755 -- "$build" "$stage"
 "${admin[@]}" install -m 0755 -- "$bin" "$backup_tmp"
 "${admin[@]}" mv -fT -- "$backup_tmp" "$bin.prev"
 backup_tmp=''
@@ -106,5 +159,10 @@ rollback=1
 stage=''
 "${admin[@]}" systemctl restart "$service"
 healthy || die "The local health check failed."
+printf '%s\n' "$revision" > "$work/revision"
+revision_tmp=$("${admin[@]}" mktemp "${bin}.rev.XXXXXX")
+"${admin[@]}" install -m 0644 -- "$work/revision" "$revision_tmp"
+"${admin[@]}" mv -fT -- "$revision_tmp" "$bin.rev"
+revision_tmp=''
 rollback=0
 printf 'Deployed %s; %s is healthy. Previous binary: %s.prev\n' "$revision" "$service" "$bin"

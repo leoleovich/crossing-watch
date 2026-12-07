@@ -30,12 +30,12 @@ func TestHeldTrainReconcilesAndReleases(t *testing.T) {
 		t.Fatal(x.State, x.Dwell)
 	}
 	p := q.plan(x, n)
-	if fs(p, "LDWNE").D < n || fs(p, "SMONT").A < n+90 {
+	if !p.Unresolved || fs(p, "LDWNE").D != n-120 || fs(p, "SMONT").A != n-30 {
 		t.Fatal(p.Stops)
 	}
 	pred, _ := q.predictions(n)
-	if len(pred["serpentine"]) != 1 || pred["serpentine"][0].ETA <= n {
-		t.Fatal(pred)
+	if len(pred["serpentine"]) != 0 || !hasID(q.CrossingConflicts["serpentine"], x.ID) {
+		t.Fatal(pred, q.CrossingConflicts)
 	}
 	q.ingestDetail(x, []Stop{{Code: "LDWNE", Order: 1, Arrival: n - 180, Departure: n + 20, ExpectedA: n - 180, ExpectedD: n - 120}, {Code: "SMONT", Order: 2, ExpectedA: n + 110, ExpectedD: n + 140}}, n+21)
 	x.updateState(n + 21)
@@ -97,11 +97,11 @@ func TestActualSurvivesMissingFieldAndNoDoubleLearning(t *testing.T) {
 func TestAutomaticValidation(t *testing.T) {
 	q := NewTracker()
 	n := int64(10000)
-	x := tr(q, "A", "S", n, Stop{Code: "LDWNE", Order: 1, Arrival: n - 120, ExpectedA: n - 120, ExpectedD: n - 60}, Stop{Code: "SMONT", Order: 2, ExpectedA: n + 30, ExpectedD: n + 60})
+	x := tr(q, "A", "S", n, Stop{Code: "LDWNE", Order: 1, Arrival: n - 120, ExpectedA: n - 120, ExpectedD: n - 60, ScheduledD: n - 300}, Stop{Code: "SMONT", Order: 2, ExpectedA: n + 95, ExpectedD: n + 125, ScheduledA: n - 210})
 	q.predictions(n)
 	q.ingestDetail(x, []Stop{{Code: "LDWNE", Order: 1, Arrival: n - 120, Departure: n + 10}, {Code: "SMONT", Order: 2, Arrival: n + 100, Departure: n + 130}}, n+140)
 	_, st := q.predictions(n + 140)
-	if st.Validated != 2 || st.MeanAbsError != 40 || st.BaselineMAE != 70 || st.HorizonErrors[0].Count != 2 {
+	if st.Validated != 2 || st.MeanAbsError != 5 || st.BaselineMAE != 37.5 || st.HorizonErrors[0].Count != 2 {
 		t.Fatal(st)
 	}
 }

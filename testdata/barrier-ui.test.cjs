@@ -85,7 +85,7 @@ test('a modeled reopening has one plain-language break label', () => {
   const seconds = p=>Math.round(Number.parseFloat(p)*18);
   assert.deepEqual(v.bands.map(n=>[seconds(n.style.left),seconds(n.style.width)]),[[0,195],[215,215]]);
   assert.ok(v.bands.every(n=>n.className==='chart-band'));
-  assert.equal(v.elements.get('chart-uncertain-key').classList.contains('hidden'),true);
+  assert.equal(v.elements.get('chart-note').classList.contains('hidden'),true);
 });
 test('an active estimated break is not advertised as open', () => {
   const second={...windowAt(215,430,490),estimatedBreakBefore:20};
@@ -100,11 +100,12 @@ test('conflicting times show no combined end, wait countdown, or unearned break'
   const v=render([windowAt(0,195,255),windowAt(160,420,480),windowAt(405,643,703)],base,{minutes:1});
   assert.equal(v.rows.length,1);
   assert.equal(v.headline,'Delay possible at your arrival');
-  assert.equal(v.detail,'Reopening time uncertain.');
-  assert.match(v.listed,/Reopening time uncertain/);
+  assert.equal(v.detail,'');
+  assert.match(v.elements.get('chart-note').textContent,/no clear reopening time/);
+  assert.doesNotMatch(v.listed,/uncertain|reopening/i);
   assert.doesNotMatch(v.listed,/ – |second break/);
   assert.equal(v.bands.filter(n=>n.className==='chart-band uncertain').length,2);
-  assert.equal(v.elements.get('chart-uncertain-key').classList.contains('hidden'),false);
+  assert.equal(v.elements.get('chart-note').classList.contains('hidden'),false);
 });
 test('the graph clips to thirty minutes and does not plot unavailable data', () => {
   const v=render([windowAt(-40,100,140),windowAt(1700,1900,2000)],base,{minutes:8});
@@ -130,15 +131,27 @@ test('limited coverage still shows the schedule and does not give confident trip
   const partial = render([windowAt(-135, 60, 120)], base, {mode:'partial'});
   assert.equal(partial.headline, 'Delay possible now');
   assert.equal(partial.rows.length,1);
-  assert.match(partial.listed, /Some train times are missing/);
+  assert.match(partial.elements.get('chart-note').textContent, /Some train times are missing/);
+  assert.doesNotMatch(partial.listed,/missing|uncertain/);
   const unresolved = render([windowAt(-135, 60, 120)], base, {conflicts:['uncertain'], minutes:0});
   assert.equal(unresolved.headline, 'Arrival timing uncertain');
   assert.equal(unresolved.elements.get('feed').textContent, 'Limited train data');
   assert.equal(unresolved.rows.length,1);
-  assert.match(unresolved.listed,/Some train times are missing/);
+  assert.match(unresolved.elements.get('chart-note').textContent,/Some train times are missing/);
+  assert.doesNotMatch(unresolved.listed,/missing|uncertain/);
   const limitedEmpty=render([],base,{conflicts:['uncertain']});
   assert.equal(limitedEmpty.headline,'Timing uncertain');
   assert.match(limitedEmpty.listed,/No reliable estimate/);
+  assert.equal(limitedEmpty.elements.get('chart-note').classList.contains('hidden'),true);
+});
+test('multiple unresolved cycles share one explanation beside the graph', () => {
+  const v=render([windowAt(60,240,300),windowAt(210,390,450),windowAt(600,780,840),windowAt(740,920,980)],base,
+    {conflicts:['missing movement']});
+  assert.equal(v.rows.length,2);
+  assert.match(v.listed,/Around/);
+  assert.doesNotMatch(v.listed,/uncertain|missing|reopening/i);
+  assert.equal(v.elements.get('chart-note').textContent,'Some train times are missing. Striped estimates have no clear reopening time.');
+  assert.equal(v.elements.get('chart-note').classList.contains('hidden'),false);
 });
 test('the schedule stays in the crossing card at all widths, above optional arrival settings', () => {
   const card=html.split('<section class="panel forecast"')[1].split('<details class="panel journey"')[0];
@@ -217,6 +230,25 @@ test('Share exposes copyable text if unavailable and is hidden in demo', async (
   assert.equal(v.elements.get('share-link').value,'https://example.test/');
   const demo=render([],base,{page:'https://example.test/?demo=1'});
   assert.equal(demo.elements.has('share'),false);
+});
+test('real startup renders the schedule and graph from the forecast API', async () => {
+  const elements=Object.fromEntries([...html.split('<script>')[0].matchAll(/id="([^"]+)"/g)]
+    .map(([,id])=>[id,element()]));
+  const document={querySelectorAll:()=>[],createElement:element,addEventListener(){},
+    getElementById:id=>elements[id]??null};
+  const ctx=vm.createContext({document,URL,URLSearchParams,location:new URL('https://example.test/'),
+    localStorage:{getItem:()=>null,setItem(){}},navigator:{},AbortController,setTimeout,clearTimeout,setInterval(){},
+    Date:class extends Date {static now(){return base*1000;}},
+    fetch:async (url,options)=>{
+      assert.equal(url,'/api/forecast');
+      assert.equal(options.cache,'no-store');
+      return {ok:true,json:async()=>({mode:'live',fetched:base,windows:{serpentine:[windowAt(0,195,255)]}})};
+    }});
+  vm.runInContext(script,ctx);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(elements.headline.textContent,'Delay expected now');
+  assert.equal(elements.timeline.children.length,1);
+  assert.equal(elements.windows.children.length,1);
 });
 test('forecast fetch works with AbortController, even without AbortSignal.timeout', async () => {
   let got;

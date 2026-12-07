@@ -1,0 +1,11 @@
+[Unit]
+Description=Check for a new CI-approved Crossing Watch release
+
+[Timer]
+OnCalendar=*-*-* *:00/5:00
+RandomizedDelaySec=15s
+Persistent=true
+Unit=crossing-watch-auto-deploy.service
+
+[Install]
+WantedBy=timers.target

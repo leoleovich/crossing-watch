@@ -1,0 +1,23 @@
+[Unit]
+Description=Deploy a CI-approved Crossing Watch release from GitHub main
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/local/libexec/crossing-watch-auto-deploy/auto-deploy @CHECKOUT@
+Environment=DEPLOY_BUILD_USER=crossing-watch-build
+Environment=DEPLOY_AUTO_FAILED_FILE=/var/lib/crossing-watch-auto-deploy/failed
+Environment=PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+StateDirectory=crossing-watch-auto-deploy
+StateDirectoryMode=0700
+TimeoutStartSec=10min
+UMask=0022
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=@CHECKOUT@ /usr/local/bin
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes

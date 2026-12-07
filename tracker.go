@@ -381,12 +381,13 @@ type ForecastStop struct {
 	PublishedA, PublishedD bool // live expectation, not scheduled or copied fallback
 }
 type Plan struct {
-	X           *TrackedTrain
-	Stops       []ForecastStop
-	Adjusted    bool
-	Unresolved  bool
-	Uncertainty int64
-	OrderKnown  bool
+	X                 *TrackedTrain
+	Stops             []ForecastStop
+	Adjusted          bool
+	Unresolved        bool
+	InferredDeparture bool
+	Uncertainty       int64
+	OrderKnown        bool
 }
 
 func (t *Tracker) plan(x *TrackedTrain, now int64) *Plan {
@@ -457,22 +458,38 @@ func (t *Tracker) plan(x *TrackedTrain, now int64) *Plan {
 			lastIndex = i
 		}
 	}
-	// Old movement records can describe a real hold, but cannot tell us when
-	// it will end. If all downstream predictions have expired and no fresh
-	// station-board evidence remains, do not invent a release at "now".
-	if known && x.State == "departure overdue" && now-x.LastEvent > retention {
-		future := false
-		for i := lastIndex; i >= 0 && i < len(p.Stops); i++ {
-			f := p.Stops[i]
-			if (!f.ActualA && f.PublishedA && f.BaseA >= now) || (!f.ActualD && f.PublishedD && f.BaseD >= now) {
-				future = true
-				break
-			}
-		}
-		if !future {
-			p.Unresolved = true
+	// An observed arrival without a departure establishes that a train may
+	// still be held, not when it will leave. Do not shift its ETA forward with
+	// the poll clock. Only a fresh future departure or a coherent next-stop
+	// arrival plus independent runtime evidence can support a new estimate.
+	if lastIndex >= 0 && last.Arrival > 0 && last.Departure == 0 &&
+		last.Kind != "D" && last.Kind != "DESTINATION" {
+		f := &p.Stops[lastIndex]
+		if !(f.PublishedD && f.BaseD >= f.A && f.BaseD >= now) {
 			p.Uncertainty = 150
-			return p
+			p.Unresolved = true
+			if lastIndex+1 < len(p.Stops) {
+				next := p.Stops[lastIndex+1]
+				km := math.Abs(stations[next.Code] - stations[f.Code])
+				run := t.Runs[f.Code+"/"+next.Code].learnedRun(km)
+				if run == 0 {
+					depart, arrive := last.ScheduledD, x.Stops[next.Code].ScheduledA
+					d := arrive - depart
+					if depart > 0 && plausibleRun(d, km) {
+						run = d
+					}
+				}
+				if !next.ActualA && next.PublishedA && run > 0 && next.BaseA-run >= now &&
+					next.BaseA-run >= f.A && next.BaseA-run >= f.D {
+					f.D = next.BaseA - run
+					p.InferredDeparture = true
+					p.Adjusted = true
+					p.Unresolved = false
+				}
+			}
+			if p.Unresolved {
+				return p
+			}
 		}
 	}
 	// Preserve published expectations unless a confirmed movement or overdue
@@ -501,11 +518,8 @@ func (t *Tracker) plan(x *TrackedTrain, now int64) *Plan {
 			}
 		}
 		if !f.ActualD {
-			if f.ActualA || f.A > a {
+			if (f.ActualA && i != lastIndex) || f.A > a {
 				f.D = max(f.D, f.A+dwell)
-			}
-			if i == lastIndex && f.ActualA && x.State == "departure overdue" {
-				f.D = max(f.D, now)
 			}
 		}
 		if f.A != a || f.D != d {
@@ -627,9 +641,9 @@ func beyondCrossing(dir string, km float64, c Crossing) bool {
 	return (dir == "S" && km > c.Km) || (dir == "N" && km < c.Km)
 }
 
-// Keep a provisional station-board estimate when the movement and current
-// position feeds disagree, but never use it for departure advice.
-func boardOnlyCrossing(x *TrackedTrain, c Crossing, now int64) (Train, bool) {
+// Keep a provisional station-board estimate when movement is missing or
+// conflicting. Require a fully downstream bracket when a stop is unresolved.
+func boardOnlyCrossing(x *TrackedTrain, c Crossing, now int64, downstreamOfHold bool) (Train, bool) {
 	var a, b Row
 	var ka, kb float64
 	for k, r := range x.Board {
@@ -652,6 +666,14 @@ func boardOnlyCrossing(x *TrackedTrain, c Crossing, now int64) (Train, bool) {
 	if a.Station == "" || b.Station == "" || a.D <= 0 || b.A < a.D || b.A-a.D > 3600 {
 		return Train{}, false
 	}
+	basis := "Conflicting movement records · provisional station estimate"
+	if downstreamOfHold {
+		upstreamIsAhead := (x.Direction == "S" && ka > x.Position) || (x.Direction == "N" && ka < x.Position)
+		if !x.PositionKnown || !upstreamIsAhead || a.FallbackD || b.FallbackA || !plausibleRun(b.A-a.D, math.Abs(kb-ka)) {
+			return Train{}, false
+		}
+		basis = "Departure unobserved · provisional estimate from downstream boards"
+	}
 	eta := a.D + int64(math.Round(float64(b.A-a.D)*(c.Km-ka)/(kb-ka)))
 	if eta < now {
 		return Train{}, false
@@ -660,7 +682,7 @@ func boardOnlyCrossing(x *TrackedTrain, c Crossing, now int64) (Train, bool) {
 	if kind == "" {
 		kind = "Train"
 	}
-	return Train{x.ID, x.Code, x.Direction, kind, eta, 150, "Conflicting movement records · provisional station estimate"}, true
+	return Train{x.ID, x.Code, x.Direction, kind, eta, 150, basis}, true
 }
 
 // A missing service is not proof of a clear crossing. Keep its uncertainty
@@ -717,10 +739,14 @@ func (s *sampleSet) learnedRun(km float64) int64 {
 	sort.Slice(v, func(i, j int) bool { return v[i] < v[j] })
 	median := v[len(v)/2]
 	lo, hi := v[len(v)/4], v[len(v)-1-len(v)/4]
-	if median < 20 || median > 900 || km*3600/float64(median) > 180 || hi-lo > max(45, median/2) {
+	if !plausibleRun(median, km) || hi-lo > max(45, median/2) {
 		return 0
 	}
 	return median
+}
+
+func plausibleRun(seconds int64, km float64) bool {
+	return seconds >= 20 && seconds <= 900 && km > 0 && km*3600/float64(seconds) <= 180
 }
 
 func blockedSegment(plans []*Plan, p *Plan, a, b ForecastStop, arrival int64) bool {
@@ -837,7 +863,7 @@ func (t *Tracker) predictions(now int64) (map[string][]Train, TrackerStats) {
 				}
 				if relevant {
 					t.CrossingConflicts[c.ID] = append(t.CrossingConflicts[c.ID], x.ID)
-					if tr, ok := boardOnlyCrossing(x, c, now); ok {
+					if tr, ok := boardOnlyCrossing(x, c, now, false); ok {
 						out[c.ID] = append(out[c.ID], tr)
 					}
 				}
@@ -860,6 +886,9 @@ func (t *Tracker) predictions(now int64) (map[string][]Train, TrackerStats) {
 					}
 					if p.Unresolved && !passed {
 						t.CrossingConflicts[c.ID] = append(t.CrossingConflicts[c.ID], x.ID)
+						if tr, ok := boardOnlyCrossing(x, c, now, true); ok {
+							out[c.ID] = append(out[c.ID], tr)
+						}
 						break
 					}
 				}
@@ -887,7 +916,8 @@ func (t *Tracker) predictions(now int64) (map[string][]Train, TrackerStats) {
 				if !b.ActualA && eta < now {
 					// An expired ETA without a downstream confirmation is unresolved,
 					// not a new passage occurring on every poll.
-					if movingEstimate || (x.LastEvent > 0 && !passed && x.LastCurrent > 0 && now-x.LastCurrent <= boardFresh && x.CurrentStatus == "R") {
+					if (x.PositionKnown && !passed && x.State != "completed") ||
+						(x.LastCurrent > 0 && now-x.LastCurrent <= boardFresh && x.CurrentStatus == "R") {
 						t.CrossingConflicts[c.ID] = append(t.CrossingConflicts[c.ID], x.ID)
 					}
 					break
@@ -905,6 +935,9 @@ func (t *Tracker) predictions(now int64) (map[string][]Train, TrackerStats) {
 				}
 				if x.State == "departure overdue" {
 					basis = "Departure overdue · uncertain"
+				}
+				if p.InferredDeparture {
+					basis = "Departure unobserved · next-station forecast"
 				}
 				if movingEstimate {
 					basis = "Learned run after observed departure"
