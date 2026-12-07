@@ -78,6 +78,25 @@ assert_content "$DEPLOY_BIN" release-2
 assert_content "$DEPLOY_BIN.prev" old
 grep -q 'crossing-watch.service release-2' "$DEPLOY_LOG"
 
+run
+grep -q 'Already deployed .*no restart' "$scratch/deploy.log"
+! grep -q 'Testing and building' "$scratch/deploy.log"
+[[ $(wc -l < "$DEPLOY_LOG") == 1 ]]
+
+# A repository-only change must not restart an identical executable; update the
+# marker so later calls can skip the build as well.
+echo docs > "$scratch/upstream/notes"
+git -C "$scratch/upstream" add notes
+git -C "$scratch/upstream" commit -qm documentation
+git -C "$scratch/upstream" push -q origin main
+run
+grep -q 'App binary unchanged .*no restart' "$scratch/deploy.log"
+assert_content "$DEPLOY_BIN.rev" "$(git -C "$scratch/upstream" rev-parse HEAD)"
+assert_content "$DEPLOY_BIN.prev" old
+[[ $(wc -l < "$DEPLOY_LOG") == 1 ]]
+run
+grep -q 'Already deployed .*no restart' "$scratch/deploy.log"
+
 release broken-build
 ! run
 assert_content "$DEPLOY_BIN" release-2
@@ -98,4 +117,4 @@ git -C "$scratch/live" -c user.name=Test -c user.email=test@example.invalid comm
 ! run
 grep -q 'unpublished commits' "$scratch/deploy.log"
 [[ $(wc -l < "$DEPLOY_LOG") == 3 ]]
-printf '%s\n' 'Deploy tests passed: fast-forward, tracked-source build, failure rollback, dirty and unpublished changes.'
+printf '%s\n' 'Deploy tests passed: fast-forward, unchanged commit and binary, tracked-source build, failure rollback, dirty and unpublished changes.'

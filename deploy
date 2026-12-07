@@ -44,15 +44,15 @@ if [[ -n $pinned ]]; then
   git -c core.hooksPath=/dev/null merge --ff-only "$revision"
   [[ $(git rev-parse HEAD) == "$revision" ]] ||
     die "Local main has unpublished commits; refusing to deploy."
-  if [[ -f $bin.rev && $(<"$bin.rev") == "$revision" ]]; then
-    printf 'Already deployed %s\n' "$revision"
-    exit 0
-  fi
 else
   git pull --ff-only origin main
   revision=$(git rev-parse HEAD)
   [[ $revision == "$(git rev-parse FETCH_HEAD)" ]] ||
     die "Local main has unpublished commits; refusing to deploy."
+fi
+if [[ -f $bin.rev && $(<"$bin.rev") == "$revision" ]]; then
+  printf 'Already deployed %s; no restart.\n' "$revision"
+  exit 0
 fi
 
 work=$(mktemp -d)
@@ -147,6 +147,27 @@ if (( ${#admin[@]} )); then sudo -v; fi
 systemctl show -p LoadState --value "$service" | grep -qx loaded ||
   die "The systemd unit $service is not loaded."
 
+record_revision() {
+  printf '%s\n' "$revision" > "$work/revision"
+  revision_tmp=$("${admin[@]}" mktemp "${bin}.rev.XXXXXX")
+  "${admin[@]}" install -m 0644 -- "$work/revision" "$revision_tmp"
+  "${admin[@]}" mv -fT -- "$revision_tmp" "$bin.rev"
+  revision_tmp=''
+}
+
+compare=0
+cmp -s -- "$build" "$bin" || compare=$?
+case $compare in
+  0)
+    healthy || die "Binary is unchanged, but the service is not healthy; no restart attempted."
+    record_revision
+    printf 'App binary unchanged at %s; no restart.\n' "$revision"
+    exit 0
+    ;;
+  1) ;; # The installed executable differs.
+  *) die "Could not compare executables; no restart attempted." ;;
+esac
+
 # Keep staging in the destination directory so replacing the binary is atomic.
 stage=$("${admin[@]}" mktemp "${bin}.new.XXXXXX")
 backup_tmp=$("${admin[@]}" mktemp "${bin}.prev.XXXXXX")
@@ -159,10 +180,6 @@ rollback=1
 stage=''
 "${admin[@]}" systemctl restart "$service"
 healthy || die "The local health check failed."
-printf '%s\n' "$revision" > "$work/revision"
-revision_tmp=$("${admin[@]}" mktemp "${bin}.rev.XXXXXX")
-"${admin[@]}" install -m 0644 -- "$work/revision" "$revision_tmp"
-"${admin[@]}" mv -fT -- "$revision_tmp" "$bin.rev"
-revision_tmp=''
+record_revision
 rollback=0
 printf 'Deployed %s; %s is healthy. Previous binary: %s.prev\n' "$revision" "$service" "$bin"

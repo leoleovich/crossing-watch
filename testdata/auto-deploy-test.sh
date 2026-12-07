@@ -159,5 +159,13 @@ run
 grep -q 'Skipping .* after its earlier deployment failure' "$scratch/auto.log"
 no_restart 3
 
+# A new approved SHA can still produce the already installed binary.
+publish release-2
+response completed success 6
+run
+grep -q 'App binary unchanged .*no restart' "$scratch/auto.log"
+[[ $(cat "$DEPLOY_BIN.rev") == "$EXPECTED_SHA" ]]
+no_restart 3
+
 "$src/install-auto-deploy" --help | grep -q 'sudo ./install-auto-deploy'
-printf '%s\n' 'Auto-deploy tests passed: exact main push CI, fail-closed, pinned race, deduplication and rollback.'
+printf '%s\n' 'Auto-deploy tests passed: exact main push CI, fail-closed, pinned race, unchanged binary, deduplication and rollback.'
