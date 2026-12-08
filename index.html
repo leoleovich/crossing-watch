@@ -204,7 +204,7 @@ a { color: var(--accent); }
     </details>
   </div>
   <footer class="footer">
-    <div class="footer-links"><span>v0.5.43</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
+    <div class="footer-links"><span>v0.5.44</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
   </footer>
 </main>
 <script>
@@ -274,31 +274,69 @@ function periodCount(p){
 }
 // Use the same periods as the list. An outlined group conveys overlapping
 // predictions, not a confirmed uninterrupted closure. Real gaps stay blank.
+const plottedPeriods=new Map();
+let plottedCrossing=null,plottedArrival=null,plotEnabled=null;
 function drawTimeline(periods,t,arrival,available){
  const track=$('timeline'),stop=t+displayHorizon;
- track.replaceChildren();
- track.setAttribute('aria-disabled',String(!available));
+ // A crossing switch must not reuse bars from the previous crossing.
+ if(plottedCrossing!==pref.crossing){
+   track.replaceChildren();
+   plottedPeriods.clear();
+   plottedCrossing=pref.crossing;
+   plottedArrival=null;
+ }
+ if(plotEnabled!==available){
+   track.setAttribute('aria-disabled',String(!available));
+   plotEnabled=available;
+ }
  const pc=seconds=>seconds/displayHorizon*100+'%';
- const labels=[],plotWidth=track.clientWidth||300;
+ const seen=new Set(),keys=new Map(),plotWidth=track.clientWidth||300;
  if(available)for(const p of periods){
    const start=Math.max(t,p.start),end=Math.min(stop,p.end),duration=end-start;
    if(duration<=0)continue;
    const conflict=p.cycles>1,count=periodCount(p);
-   const band=node('i',null,conflict?'chart-band overlap':'chart-band');
-   if(!conflict&&count)band.dataset.trains=String(count);
-   band.style.left=pc(start-t);band.style.width=pc(duration);track.append(band);
-   if(count){
+   // Stable train IDs survive polling revisions. Anonymous demo/fallback
+   // bars are stable for the lifetime of their original timestamps.
+   const identity=p.known?JSON.stringify([...p.ids].sort()):p.start+':'+p.end;
+   const prefix=JSON.stringify([identity,conflict,count]);
+   const occurrence=keys.get(prefix)||0;
+   keys.set(prefix,occurrence+1);
+   const id=prefix+':'+occurrence;
+   seen.add(id);
+   let plot=plottedPeriods.get(id);
+   if(!plot){
+     const band=node('i',null,conflict?'chart-band overlap':'chart-band');
+     if(!conflict&&count)band.dataset.trains=String(count);
+     const label=count?node('b',String(count),'chart-count'):null;
+     if(label)label.setAttribute('aria-hidden','true');
+     plot={band,label};
+     plottedPeriods.set(id,plot);
+     track.append(band);
+     if(label)track.append(label);
+   }
+   plot.band.style.left=pc(start-t);
+   plot.band.style.width=pc(duration);
+   if(plot.label){
      const compact=plotWidth*duration/displayHorizon<9;
-     const label=node('b',String(count),'chart-count'+(conflict?' overlap':'')+(compact?' compact':''));
-     label.style.left='clamp(4px, '+pc(start+duration/2-t)+', calc(100% - 4px))';
-     label.setAttribute('aria-hidden','true');
-     labels.push(label);
+     plot.label.className='chart-count'+(conflict?' overlap':'')+(compact?' compact':'');
+     plot.label.style.left='clamp(4px, '+pc(start+duration/2-t)+', calc(100% - 4px))';
    }
  }
- track.append(...labels);
+ for(const [id,p] of plottedPeriods)if(!seen.has(id)){
+   p.band.remove();
+   p.label?.remove();
+   plottedPeriods.delete(id);
+ }
  const mark=available&&arrival!==null&&arrival>=t&&arrival<stop;
  if(mark){
-   const n=node('b',null,'chart-arrival');n.style.left=pc(arrival-t);track.append(n);
+   if(!plottedArrival){
+     plottedArrival=node('b',null,'chart-arrival');
+     track.append(plottedArrival);
+   }
+   plottedArrival.style.left=pc(arrival-t);
+ }else if(plottedArrival){
+   plottedArrival.remove();
+   plottedArrival=null;
  }
  $('chart-arrival-key').classList.toggle('hidden',!mark);
 }
@@ -440,5 +478,5 @@ async function refresh(){
    render();
  }
 }
-$('refresh').onclick=refresh;persist();selectUI();refresh();setInterval(()=>{if(!document.hidden){if(!demo)refresh();else render()}},15000);setInterval(()=>{if(!document.hidden)render()},1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});if(!demo&&'serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('/sw.js').catch(()=>{});
+$('refresh').onclick=refresh;persist();selectUI();refresh();setInterval(()=>{if(!document.hidden){if(!demo)refresh();else render()}},15000);setInterval(()=>{if(!document.hidden)render()},1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){render();refresh()}});if(!demo&&'serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('/sw.js').catch(()=>{});
 </script></body></html>

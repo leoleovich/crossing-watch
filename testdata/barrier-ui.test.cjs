@@ -23,7 +23,8 @@ function element(tag = '') {
     querySelectorAll: () => [],
     addEventListener() {}, focus() {}, select() {},
     replaceChildren() { this.children.length = 0; this.textContent = ''; },
-    append(...children) { this.children.push(...children); }
+    append(...children) { this.children.push(...children); for (const child of children) child.parent = this; },
+    remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); }
   };
 }
 function render(windows, now, { minutes, mode = 'live', click, select, saved, windowsByCrossing, conflicts, timingPending, page = 'http://localhost/', browser = {}, fetchImpl } = {}) {
@@ -444,4 +445,43 @@ test('the 3-train colour key is present even when no such closure is forecast', 
   const v=render([windowAt(0,195,255)],base);
   assert.equal(v.rows.length,1);
   assert.doesNotMatch(html,/chart-overlap-key|Reopening unclear/);
+});
+
+test('the clock slides existing bands one second at a time without fetching or changing forecast time', () => {
+  const v=render([windowAt(75,260,300)],base);
+  const oldBand=v.bands[0], oldLabel=v.counts[0], sec=x=>Math.round(parseFloat(x)*18);
+  for (const elapsed of [1,2,30,50,75,76]) {
+    v.clock.now=base+elapsed;
+    vm.runInContext('render()',v.ctx);
+    const track=v.elements.get('timeline');
+    assert.equal(track.children.find(n=>n.tag==='i'),oldBand);
+    assert.ok(track.children.includes(oldLabel));
+    assert.equal(sec(oldBand.style.left),Math.max(0,75-elapsed));
+    assert.equal(sec(oldBand.style.width),260-Math.max(75,elapsed));
+    assert.equal(v.elements.get('updated').textContent,`Updated ${elapsed}s ago`);
+  }
+});
+test('a clock tick clips both edges and removes only expired bars', () => {
+  const v=render([windowAt(-2,2,60),windowAt(1799,1900,1950)],base,{mode:'demo'});
+  const [expiring,incoming]=v.bands, sec=x=>Math.round(parseFloat(x)*18);
+  assert.equal(sec(incoming.style.width),1);
+  v.clock.now=base+1;
+  vm.runInContext('render()',v.ctx);
+  assert.equal(sec(expiring.style.width),1);
+  assert.equal(sec(incoming.style.width),2);
+  v.clock.now=base+2;
+  vm.runInContext('render()',v.ctx);
+  assert.deepEqual(v.elements.get('timeline').children.filter(n=>n.tag==='i'),[incoming]);
+  assert.equal(sec(incoming.style.width),3);
+});
+test('stable train IDs keep the same bar when an actual forecast revision changes times', () => {
+  const w={...windowAt(120,260,300),trains:[{id:'one'}]};
+  const v=render([w],base);
+  const band=v.bands[0], label=v.counts[0];
+  v.clock.now+=40;
+  vm.runInContext("snap={...snap,fetched:now(),windows:{serpentine:[{...windows[0],start:windows[0].start+15}]}};render()",v.ctx);
+  assert.equal(v.elements.get('timeline').children.find(n=>n.tag==='i'),band);
+  assert.ok(v.elements.get('timeline').children.includes(label));
+  assert.equal(Math.round(parseFloat(band.style.left)*18),95);
+  assert.equal(v.elements.get('updated').textContent,'Updated 0s ago');
 });
