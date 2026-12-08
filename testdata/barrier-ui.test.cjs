@@ -160,7 +160,7 @@ test('limited coverage still shows the schedule and does not give confident trip
   assert.equal(unresolved.headline, 'Arrival timing uncertain');
   assert.equal(unresolved.elements.get('feed').textContent, 'Live train data');
   assert.equal(unresolved.rows.length,1);
-  assert.match(unresolved.elements.get('pending-text').textContent,/1 train awaiting update/);
+  assert.equal(unresolved.elements.get('chart-unconfirmed-key').classList.contains('hidden'),true);
   assert.doesNotMatch(unresolved.listed,/missing|uncertain/);
   const limitedEmpty=render([],base,{conflicts:['uncertain']});
   assert.equal(limitedEmpty.headline,'Timing uncertain');
@@ -345,31 +345,30 @@ test('the footer omits display mode and diagnostic links but keeps a forecast di
   assert.match(html, /Estimates from train data, not live barrier status/);
 });
 
-test('a pending train appears on the timeline and moves only with revised timing data', () => {
+test('a dashed train occupies its last estimated spot until revised or off the timeline', () => {
   const hint={id:'one',start:base+90,end:base+210,station:'LDWNE'};
   const v=render([],base,{conflicts:['one'],timingPending:[hint]});
   const markers=()=>v.elements.get('timeline').children.filter(n=>n.className.split(' ').includes('chart-train'));
   assert.equal(markers().length,1);
   assert.equal(Math.round(parseFloat(markers()[0].style.left)*18),150);
-  assert.match(v.elements.get('pending-text').textContent,/last seen at Lansdowne Road/);
+  assert.match(markers()[0].title,/last seen at Lansdowne Road/);
+  assert.equal(v.elements.get('chart-unconfirmed-key').classList.contains('hidden'),false);
+  assert.match(html, /class="chart-key"[^\n]*Unconfirmed train/);
   assert.equal(v.rows.length,0);
   vm.runInContext('snap.timingPending.serpentine[0]={id:"one", start:fetched+210, end:fetched+330}; render()',v.ctx);
   assert.equal(Math.round(parseFloat(markers()[0].style.left)*18),270);
   v.clock.now=base+300;
   vm.runInContext('snap.fetched=fetched+300; render()',v.ctx);
-  assert.equal(markers()[0].className,'chart-train at-now');
-  assert.equal(markers()[0].style.left,'0%');
+  assert.equal(markers().length,0); // Never move a past ETA to Now.
+  assert.equal(v.elements.get('chart-unconfirmed-key').classList.contains('hidden'),true);
   vm.runInContext('snap.crossingConflicts.serpentine=[]; render()',v.ctx);
   assert.equal(markers().length,0);
-  assert.equal(v.elements.get('pending-row').classList.contains('hidden'),true);
+  assert.equal(v.elements.get('chart-unconfirmed-key').classList.contains('hidden'),true);
 });
-test('a pending train without a usable ETA stays at the Now edge without asserting an arrival', () => {
-  const v=render([],base,{conflicts:['one'],timingPending:[{id:'one',station:'SMONT'}]});
-  const marker=v.elements.get('timeline').children.find(n=>n.className==='chart-train at-now');
-  assert.ok(marker);
-  assert.equal(marker.style.left,'0%');
-  assert.match(marker.title,/not an arrival time/);
-  assert.match(v.elements.get('pending-text').textContent,/last seen at Sandymount/);
+test('missing or out-of-range estimates never fabricate a marker', () => {
+  const v=render([],base,{conflicts:['one','later'],timingPending:[{id:'one',station:'SMONT'},{id:'later',start:base+1840,end:base+1900}]});
+  assert.equal(v.elements.get('timeline').children.some(n=>n.className==='chart-train'),false);
+  assert.equal(v.elements.get('chart-unconfirmed-key').classList.contains('hidden'),true);
   assert.notEqual(v.headline,'No delay estimated');
 });
 
@@ -377,6 +376,7 @@ test('multiple pending markers remain distinct from the train count per closure'
   const hints=[{id:'one',start:base+90,end:base+210},{id:'two',start:base+210,end:base+330},{id:'three',start:base+360,end:base+480}];
   const v=render([windowAt(600,150,45)],base,{conflicts:hints.map(h=>h.id),timingPending:hints});
   assert.equal(v.elements.get('timeline').children.filter(n=>n.className==='chart-train').length,3);
-  assert.equal(v.elements.get('pending-text').textContent,'Timing updates pending');
+  assert.equal(v.elements.get('chart-unconfirmed-key').classList.contains('hidden'),false);
+  assert.doesNotMatch(html, /id="pending-row"|Timing updates pending/);
   assert.match(v.listed,/1 train/);
 });
