@@ -1,23 +1,21 @@
 package main
 
 import (
+	"crypto/ed25519"
+	"encoding/base64"
 	"fmt"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
 
-func TestClosureReportsWriteOnlyAndDurable(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.Chmod(dir, 0700); err != nil {
+func TestClosureReportsInMemoryAndProtectedDebug(t *testing.T) {
+	pub, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	reports := openClosureReports(dir)
-	if reports == nil {
-		t.Fatal("private reports disabled")
-	}
+	reports := newClosureReports(base64.RawURLEncoding.EncodeToString(pub))
 	const n = 1796742000
 	live := Snapshot{Mode: "live", Fetched: n, Windows: map[string][]Window{"serpentine": {{Start: n + 10, End: n + 80, Trains: []Train{{ID: "DART1"}}}}}}
 	reports.forecast(&live, n)
@@ -30,7 +28,8 @@ func TestClosureReportsWriteOnlyAndDurable(t *testing.T) {
 	if len(e.ID) != 32 || e.End != n+80 {
 		t.Fatalf("missing recent estimate: %+v", e)
 	}
-	s := &Store{reports: reports, clock: func() int64 { return n + 85 }}
+	clock := int64(n + 85)
+	s := &Store{reports: reports, clock: func() int64 { return clock }}
 	h := s.handler()
 	req := func(json string) int {
 		r := httptest.NewRequest("POST", "/api/closure-report", strings.NewReader(json))
@@ -50,41 +49,64 @@ func TestClosureReportsWriteOnlyAndDurable(t *testing.T) {
 	if c := req(valid); c != 200 {
 		t.Fatalf("retry: %d", c)
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) != 1 {
-		t.Fatalf("files %v %v", entries, err)
+	read := func(url, auth string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", url, nil)
+		if auth != "" {
+			r.Header.Set("Authorization", "CrossingReport "+auth)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
 	}
-	info, err := entries[0].Info()
-	if err != nil || info.Mode().Perm() != 0600 {
-		t.Fatalf("file permission %v", err)
+	url := "/api/debug?view=closure-reports"
+	grant := func(n int64) string {
+		stamp := strconv.FormatInt(n, 10)
+		return stamp + "." + base64.RawURLEncoding.EncodeToString(ed25519.Sign(key, reportDebugMessage(stamp)))
 	}
-	data, err := os.ReadFile(filepath.Join(dir, entries[0].Name()))
-	if err != nil || strings.Count(string(data), "\n") != 1 || !strings.Contains(string(data), `"crossing":"serpentine"`) {
-		t.Fatalf("data: %q %v", data, err)
+	token := grant(clock)
+	if w := read(url, grant(clock-31)); w.Code != 401 {
+		t.Fatalf("expired signature: %d", w.Code)
 	}
-	get := httptest.NewRecorder()
-	h.ServeHTTP(get, httptest.NewRequest("GET", "/api/closure-report", nil))
-	if get.Code != 405 {
-		t.Fatalf("reports publicly readable: %d", get.Code)
+	if w := read(url, ""); w.Code != 401 {
+		t.Fatalf("public reports: %d", w.Code)
+	}
+	if w := read(url, "wrong"); w.Code != 401 {
+		t.Fatalf("invalid token: %d", w.Code)
+	}
+	if w := read("/api/debug?view=bundle", token); strings.Contains(w.Body.String(), `"closed"`) {
+		t.Fatal("public bundle contains reports")
+	}
+	if w := read(url, token); w.Code != 200 || strings.Count(w.Body.String(), `"crossing":"serpentine"`) != 1 || w.Header().Get("Cache-Control") != "private, no-store" {
+		t.Fatalf("protected read: %d %s", w.Code, w.Body)
 	}
 	after = Snapshot{Mode: "live", Fetched: n + 200}
 	reports.forecast(&after, n+200)
 	if after.RecentClosures["serpentine"].ID != "" {
 		t.Fatal("card persists 120 seconds after estimate")
 	}
+	clock += reportMaxAge
+	if w := read(url, grant(clock)); !strings.Contains(w.Body.String(), `"reports":[]`) {
+		t.Fatal("reports do not age out")
+	}
 }
-func TestReportOverlapsAndDisabledStorage(t *testing.T) {
-	dir := t.TempDir()
-	os.Chmod(dir, 0700)
-	r := openClosureReports(dir)
+func TestReportOverlapsAndNoPublicDebug(t *testing.T) {
+	r := newClosureReports("")
 	s := Snapshot{Mode: "live", Fetched: 1000, Windows: map[string][]Window{"lansdowne": {{Start: 999, End: 1060, Trains: []Train{{ID: "one"}}}, {Start: 1030, End: 1100, Trains: []Train{{ID: "two"}}}}}}
 	r.forecast(&s, 1110)
 	if len(s.RecentClosures) != 0 {
 		t.Fatal("offered ambiguous estimates")
 	}
+	h := (&Store{reports: r}).handler()
 	w := httptest.NewRecorder()
-	(&Store{}).handler().ServeHTTP(w, httptest.NewRequest("POST", "/api/closure-report", nil))
-	if w.Code != 503 {
-		t.Fatalf("missing store: %d", w.Code)
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/api/debug?view=closure-reports", nil))
+	if w.Code != 404 {
+		t.Fatalf("debug without token: %d", w.Code)
+	}
+	test := httptest.NewRequest("POST", "/api/closure-report", strings.NewReader("{}"))
+	test.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, test)
+	if w.Code != 400 {
+		t.Fatalf("submissions do not require debug token: %d", w.Code)
 	}
 }

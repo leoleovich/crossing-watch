@@ -1,25 +1,24 @@
 package main
 
 import (
+	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"io"
-	"log"
 	"mime"
 	"net/http"
-	"os"
-	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
-	"time"
 )
 
 const reportDisplayAge = 120
 const reportSubmitAge = 600
-const reportDailyLimit = 256
+const reportLimit = 256
+const reportMaxAge = 24 * 60 * 60
 
 type closureEstimate struct {
 	ID    string `json:"id"`
@@ -41,28 +40,69 @@ type closureObservation struct {
 	Opened         int64  `json:"opened"`
 }
 type closureReports struct {
-	mu    sync.Mutex
-	dir   string
-	known map[string]savedEstimate
+	mu        sync.Mutex
+	known     map[string]savedEstimate
+	reports   []retainedObservation
+	verifyKey ed25519.PublicKey
+}
+type retainedObservation struct {
+	observation closureObservation
+	received    int64
 }
 
-func openClosureReports(dir string) *closureReports {
-	if dir == "" || !filepath.IsAbs(dir) {
-		return nil
+func newClosureReports(publicKey string) *closureReports {
+	key, err := base64.RawURLEncoding.DecodeString(publicKey)
+	if err != nil || len(key) != ed25519.PublicKeySize {
+		key = nil
 	}
-	info, err := os.Lstat(dir)
-	if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
-		log.Print("Closure reports disabled: need a private reports directory")
-		return nil
+	return &closureReports{known: map[string]savedEstimate{}, verifyKey: ed25519.PublicKey(key)}
+}
+func reportDebugMessage(t string) []byte {
+	return []byte("crossing-watch: read closure reports\n" + t)
+}
+func allowReportDebug(key ed25519.PublicKey, header string, n int64) bool {
+	grant, ok := strings.CutPrefix(header, "CrossingReport ")
+	if !ok || len(grant) > 110 {
+		return false
 	}
-	f, err := os.CreateTemp(dir, ".write-check-")
-	if err != nil {
-		log.Print("Closure reports disabled: reports directory is not writable")
-		return nil
+	stamp, encoded, ok := strings.Cut(grant, ".")
+	issue, err := strconv.ParseInt(stamp, 10, 64)
+	if !ok || err != nil || issue < n-30 || issue > n+5 {
+		return false
 	}
-	f.Close()
-	os.Remove(f.Name())
-	return &closureReports{dir: dir, known: map[string]savedEstimate{}}
+	sig, err := base64.RawURLEncoding.DecodeString(encoded)
+	return err == nil && ed25519.Verify(key, reportDebugMessage(stamp), sig)
+}
+func (c *closureReports) prune(n int64) {
+	i := 0
+	for i < len(c.reports) && c.reports[i].received <= n-reportMaxAge {
+		i++
+	}
+	if i > 0 {
+		copy(c.reports, c.reports[i:])
+		c.reports = c.reports[:len(c.reports)-i]
+	}
+}
+func (c *closureReports) debug(w http.ResponseWriter, r *http.Request, n int64) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	if c == nil || len(c.verifyKey) != ed25519.PublicKeySize {
+		http.NotFound(w, r)
+		return
+	}
+	if !allowReportDebug(c.verifyKey, r.Header.Get("Authorization"), n) {
+		w.Header().Set("WWW-Authenticate", "CrossingReport")
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	c.mu.Lock()
+	c.prune(n)
+	entries := make([]closureObservation, 0, len(c.reports))
+	for _, e := range c.reports {
+		entries = append(entries, e.observation)
+	}
+	c.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{"reports": entries, "retentionSeconds": reportMaxAge, "maxReports": reportLimit})
 }
 func (c *closureReports) forecast(s *Snapshot, n int64) {
 	if c == nil {
@@ -186,65 +226,31 @@ func (c *closureReports) submit(w http.ResponseWriter, r *http.Request, n int64)
 		return
 	}
 	result := closureObservation{e.crossing, e.issued, e.Start, e.End, p.Closed, p.Opened}
-	if err := c.save(result, n); err != nil {
-		if errors.Is(err, errReportLimit) {
-			http.Error(w, "Report limit reached", 429)
-		} else {
-			log.Print("Could not save closure report")
-			http.Error(w, "Could not save report", 503)
-		}
+	if !c.save(result, n) {
+		http.Error(w, "Report limit reached", http.StatusTooManyRequests)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Write([]byte("{\"saved\":true}\n"))
 }
 
-var errReportLimit = errors.New("report limit")
-
-func (c *closureReports) save(o closureObservation, n int64) error {
-	day := time.Unix(n, 0).UTC()
-	files, err := os.ReadDir(c.dir)
-	if err != nil {
-		return err
-	}
-	cutoff := day.AddDate(0, 0, -29).Format("2006-01-02")
-	for _, f := range files {
-		name := f.Name()
-		if len(name) == 16 && strings.HasSuffix(name, ".jsonl") && name[:10] < cutoff {
-			if _, err := time.Parse("2006-01-02", name[:10]); err == nil && f.Type().IsRegular() {
-				_ = os.Remove(filepath.Join(c.dir, name))
-			}
-		}
-	}
-	path := filepath.Join(c.dir, day.Format("2006-01-02")+".jsonl")
-	old, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	line, err := json.Marshal(o)
-	if err != nil {
-		return err
-	}
+// Called under mu. Suppress retries without retaining a device identifier.
+func (c *closureReports) save(o closureObservation, n int64) bool {
+	c.prune(n)
 	variations := 0
-	for _, prev := range strings.Split(strings.TrimSpace(string(old)), "\n") {
-		var saved closureObservation
-		if json.Unmarshal([]byte(prev), &saved) == nil && saved.Crossing == o.Crossing && saved.ForecastStart == o.ForecastStart && saved.ForecastEnd == o.ForecastEnd {
-			if saved.Closed == o.Closed && saved.Opened == o.Opened {
-				return nil
-			}
-			variations++
+	for _, e := range c.reports {
+		prev := e.observation
+		if prev.Crossing != o.Crossing || prev.ForecastStart != o.ForecastStart || prev.ForecastEnd != o.ForecastEnd {
+			continue
 		}
+		if prev.Closed == o.Closed && prev.Opened == o.Opened {
+			return true
+		}
+		variations++
 	}
-	if variations >= 12 || strings.Count(string(old), "\n") >= reportDailyLimit {
-		return errReportLimit
+	if variations >= 12 || len(c.reports) >= reportLimit {
+		return false
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	if _, err = f.Write(append(line, '\n')); err != nil {
-		return err
-	}
-	return f.Sync()
+	c.reports = append(c.reports, retainedObservation{o, n})
+	return true
 }

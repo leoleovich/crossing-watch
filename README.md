@@ -96,18 +96,11 @@ sudo systemctl enable --now crossing-watch-auto-deploy.timer   # resume
 
 ## Closure reports
 
-When private reporting storage is configured, the most recent unambiguous estimate remains under the chart for two minutes. Observers can report the actual closing and reopening minutes. The form defaults to the estimated times and uses Dublin time. A report is an unverified observation for later comparison, not a live barrier reading, and cannot change forecasts.
+The most recent unambiguous estimate remains under the chart for two minutes. Observers can report the actual closing and reopening minutes. The form defaults to the estimated times and uses Dublin time. A report is an unverified observation for later comparison, not a live barrier reading, and cannot change forecasts.
 
-Configure an absolute, private, writable state directory with `CW_REPORT_DIR`. For example, on a dedicated Linux app service use this systemd drop-in:
+Reports are kept in process memory until the next restart, capped at 256 reports and 24 hours. No report files are written. Public debug endpoints never include individual reports.
 
-```ini
-[Service]
-StateDirectory=crossing-watch-reports
-StateDirectoryMode=0700
-Environment=CW_REPORT_DIR=/var/lib/crossing-watch-reports
-```
-
-The service writes daily JSON Lines files readable only by the service account and administrator. The application purges files more than 30 days old when saving a new report. Do not copy raw reports to public locations. Storage is not exposed by HTTP. If storage is not configured, reporting is disabled.
+To fetch reports privately, configure an Ed25519 public key in `CW_REPORT_DEBUG_PUBLIC_KEY` (32 raw bytes, base64url without padding). Use HTTPS and send `Authorization: CrossingReport <Unix seconds>.<base64url signature>` to `/api/debug?view=closure-reports`. Sign the bytes `crossing-watch: read closure reports`, followed by a newline and the Unix timestamp, with no trailing newline. Signatures expire after 30 seconds. The private key never goes on the server. The report view is disabled without a public key, while submitting reports still works. Capture reports to a private dataset before restarting the app if you need to retain them longer.
 
 ## Privacy
 

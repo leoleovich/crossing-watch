@@ -301,7 +301,7 @@ func (s *Store) nowSeconds() int64 {
 }
 
 func main() {
-	s := &Store{reports: openClosureReports(os.Getenv("CW_REPORT_DIR")), snap: Snapshot{Mode: "loading", Crossings: crossings}, tracker: NewTracker()}
+	s := &Store{reports: newClosureReports(os.Getenv("CW_REPORT_DEBUG_PUBLIC_KEY")), snap: Snapshot{Mode: "loading", Crossings: crossings}, tracker: NewTracker()}
 	go func() {
 		failed := 0
 		for {

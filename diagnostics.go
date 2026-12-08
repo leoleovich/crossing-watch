@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const version = "0.5.46"
+const version = "0.5.47"
 const snapshotFresh = 120 // seconds; matches the UI
 
 // Feed observations record transport/parsing results, not confirmed source freshness.
@@ -152,6 +152,16 @@ func diagnostic(s Snapshot, t *Tracker, boards map[string]FeedStatus, current Fe
 	return d
 }
 func (s *Store) debugHandler(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("view") == "closure-reports" {
+		if r.Method != "GET" {
+			w.Header().Set("Allow", "GET")
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		s.reports.debug(w, r, s.nowSeconds())
+		return
+	}
+
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	respond := func(status int, v any) {
