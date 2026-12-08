@@ -419,3 +419,24 @@ test('the Serpentine edge shows a single outlined cluster with the same count as
   assert.equal(v.elements.get('chart-overlap-key').classList.contains('hidden'),false);
   assert.equal(v.elements.get('chart-triple-key').classList.contains('hidden'),true);
 });
+
+test('a same-train near-now revision does not imply the delay has gone away', async () => {
+  const prior={...windowAt(-75,105,165),trains:[{id:'one'}]};
+  const latest={...windowAt(45,225,285),trains:[{id:'one'}]};
+  const v=render([prior],base-46,{fetchImpl:async()=>({ok:true,json:async()=>({mode:'live',fetched:base-28,windows:{serpentine:[latest]}})})});
+  v.clock.now=base;
+  await vm.runInContext('refresh()',v.ctx);
+  assert.equal(v.elements.get('headline').textContent,'Delay possible now');
+  const band=v.elements.get('timeline').children.find(e=>e.tag==='i');
+  assert.equal(Math.round(parseFloat(band.style.left)*18),45,'the plot still shows the revised forecast');
+});
+test('a different train or a credible break does not inherit the previous delay', () => {
+  const v=render([],base);
+  v.ctx.old={fetched:base-45,windows:{serpentine:[{...windowAt(-70,110,170),trains:[{id:'one'}]}]}};
+  v.ctx.different={...windowAt(45,225,285),trains:[{id:'two'}]};
+  v.ctx.breaking={...windowAt(15,195,255),estimatedBreakBefore:20,trains:[{id:'one'}]};
+  v.ctx.stale={...v.ctx.old,fetched:base-121};
+  assert.equal(vm.runInContext("revisedDelayStillPossible(old,[different],'serpentine',fetched)",v.ctx),false);
+  assert.equal(vm.runInContext("revisedDelayStillPossible(old,[breaking],'serpentine',fetched)",v.ctx),false);
+  assert.equal(vm.runInContext("revisedDelayStillPossible(stale,[breaking],'serpentine',fetched)",v.ctx),false);
+});
