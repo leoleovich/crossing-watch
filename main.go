@@ -19,7 +19,7 @@ import (
 	_ "time/tzdata"
 )
 
-//go:embed index.html manifest.webmanifest sw.js favicon.ico icon.svg icon.png icon-512.png
+//go:embed index.html manifest.webmanifest sw.js favicon.ico icon.svg icon.png icon-512.png robots.txt sitemap.xml
 var assets embed.FS
 var dublin, _ = time.LoadLocation("Europe/Dublin")
 
@@ -354,7 +354,13 @@ func (s *Store) handler() http.Handler {
 		}
 		static.ServeHTTP(w, r)
 	})
-	return mux
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Keep public JSON accessible but out of search results.
+		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/health" || r.URL.Query().Get("demo") == "1" {
+			w.Header().Set("X-Robots-Tag", "noindex")
+		}
+		mux.ServeHTTP(w, r)
+	})
 }
 
 func (r *Row) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
