@@ -70,8 +70,8 @@ label, .group-label { display: block; margin-bottom: 7px; }
   color: var(--fg); text-shadow: -1px 0 var(--paper), 1px 0 var(--paper), 0 1px var(--paper), 0 -1px var(--paper);
 }
 .chart-band[data-trains="1"] { background: var(--delay-band); }
-.chart-band[data-trains="2"] { background: var(--pair-band); }
-.chart-band[data-trains="3"] { background: var(--multi-band); }
+.chart-band[data-trains="2"], .chart-swatch.pair { background: var(--pair-band); }
+.chart-band[data-trains="3"], .chart-swatch.triple { background: var(--multi-band); }
 .chart-band.overlap {
   box-sizing: border-box; background: var(--paper);
   border: 1px solid var(--sub); border-radius: 2px;
@@ -187,7 +187,7 @@ a { color: var(--accent); }
       <div class="chart">
         <div id="timeline" class="chart-track" role="img" aria-disabled="true" aria-label="Estimated delays for the next 30 minutes. Numbers count trains. See times below. This chart does not show live barrier status."></div>
         <div class="chart-ticks" aria-hidden="true"><span>Now</span><span>+10 min</span><span>+20 min</span><span>+30 min</span></div>
-        <div id="chart-arrival-key" class="chart-key hidden"><span><i class="chart-swatch arrival" aria-hidden="true"></i>Your arrival</span></div>
+        <div class="chart-key"><span><i class="chart-swatch" aria-hidden="true"></i>1 train</span><span><i class="chart-swatch pair" aria-hidden="true"></i>2 trains</span><span id="chart-triple-key"><i class="chart-swatch triple" aria-hidden="true"></i>3 trains</span><span id="chart-arrival-key" class="hidden"><i class="chart-swatch arrival" aria-hidden="true"></i>Your arrival</span></div>
       </div>
       <section class="schedule" aria-labelledby="schedule-label">
         <div class="section-top"><h2 id="schedule-label">Estimated road delays</h2><small>Next 30 min · Dublin time</small></div>
@@ -204,7 +204,7 @@ a { color: var(--accent); }
     </details>
   </div>
   <footer class="footer">
-    <div class="footer-links"><span>v0.5.42</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
+    <div class="footer-links"><span>v0.5.43</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
   </footer>
 </main>
 <script>

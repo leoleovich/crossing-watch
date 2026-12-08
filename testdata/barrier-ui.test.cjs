@@ -424,7 +424,7 @@ test('a different train or a credible break does not inherit the previous delay'
   assert.equal(vm.runInContext("revisedDelayStillPossible(stale,[breaking],'serpentine',fetched)",v.ctx),false);
 });
 
-test('forecast card has times, counts and one update line, without status badges or legends', () => {
+test('forecast card has times, counts and one update line, without status badges or warning legends', () => {
   const part=html.split('<section class="panel forecast"')[1].split('<details')[0];
   assert.doesNotMatch(part,/id="feed"|chart-note|Reopening unclear|Unconfirmed train|Overlapping estimates|Limited train data/);
   assert.match(part,/id="updated"/);
@@ -436,4 +436,12 @@ test('timeline uses the printed minute scale without drawing fake bars for ticks
   assert.match(html,/Now<\/span><span>\+10 min<\/span><span>\+20 min<\/span><span>\+30 min/);
   const v=render([windowAt(1650,1800,1890)],base);
   assert.equal(v.bands.length,1);
+});
+
+test('the 3-train colour key is present even when no such closure is forecast', () => {
+  const marker=html.match(/<span id="chart-triple-key"[^>]*>[^<]*<i[^>]*><\/i>3 trains<\/span>/)[0];
+  assert.doesNotMatch(marker.split('>')[0],/hidden/);
+  const v=render([windowAt(0,195,255)],base);
+  assert.equal(v.rows.length,1);
+  assert.doesNotMatch(html,/chart-overlap-key|Reopening unclear/);
 });
