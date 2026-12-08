@@ -3,6 +3,8 @@
 [![Go 1.23+](https://img.shields.io/badge/Go-1.23%2B-00ADD8?logo=go&logoColor=white)](https://github.com/leoleovich/crossing-watch/blob/main/go.mod)
 [![Tests](https://github.com/leoleovich/crossing-watch/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/leoleovich/crossing-watch/actions/workflows/ci.yml?query=branch%3Amain)
 
+**[Open the live Crossing Watch app](https://crossingwatch.ie/)**
+
 A mobile-first journey planner estimating road delays at five South Dublin DART level crossings: Lansdowne Road, Serpentine Avenue, Sandymount Avenue, Sydney Parade Avenue, and Merrion Gates.
 
 The app estimates delays from public Irish Rail passenger-train data. It does **not** observe barrier state, guarantee open gaps, or model vehicle queues. Always obey crossing signals and barriers. Check the forecast before leaving, not while driving.
@@ -43,6 +45,8 @@ CGO_ENABLED=0 go build -trimpath -o crossing-watch .
 ```
 
 The test suite uses synthetic train observations; CI does not need the live feed or secrets. After an observed train departure, the crossing estimator can use a consistent directional history where the feed does not indicate a conflict or hold. An overdue departure alone does not move the forecast forward with the clock. The app revises timing when observations or usable station predictions change. Gate reopening remains an estimate, not an observed state. CI runs on `main` and tests and builds only.
+
+For a field replay, compare the last forecast actually issued before an observation, and the forecasts available 5 and 10 minutes earlier. Score closing time, reopening time, train count, and any predicted gap separately. Use the crossing where the observer stood, not the one selected on their phone. An Irish Rail movement can check the estimated train passage, but measured gate times are needed to check the closure itself. Missing observations or outages don’t count as a match. Keep field captures private.
 
 ## Deploy on Linux
 
