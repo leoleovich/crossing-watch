@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const version = "0.5.29"
+const version = "0.5.30"
 const snapshotFresh = 120 // seconds; matches the UI
 
 // Feed observations record transport/parsing results, not confirmed source freshness.
@@ -165,10 +165,10 @@ func (s *Store) debugHandler(w http.ResponseWriter, r *http.Request) {
 		respond(405, map[string]string{"error": "method not allowed"})
 		return
 	}
-	s.mu.RLock()
-	d, snap := s.diag, s.snap
-	s.mu.RUnlock()
 	now := time.Now().Unix()
+	s.mu.RLock()
+	d, snap := s.diag, forecastForDisplay(s.snap, s.lastUsable, now)
+	s.mu.RUnlock()
 	age := int64(-1)
 	mode := d.Mode
 	if d.Fetched == 0 {
@@ -183,6 +183,9 @@ func (s *Store) debugHandler(w http.ResponseWriter, r *http.Request) {
 	// Return a 200 diagnostic response even if upstream is down. The mode, age and
 	// reasons indicate readiness independently of HTTP transport health.
 	out := map[string]any{"schemaVersion": 1, "version": d.Version, "serverTime": now, "snapshotAgeSeconds": age, "mode": mode, "snapshotMode": snap.Mode, "predictionStatus": "estimated; no live barrier state", "links": map[string]string{"summary": "/api/debug", "bundle": "/api/debug?view=bundle", "trains": "/api/debug?view=trains", "forecast": "/api/debug?view=forecast&crossing=serpentine", "train": "/api/debug?view=train&train=TRAIN_ID", "metrics": "/api/metrics"}}
+	if snap.Fetched > 0 {
+		out["forecastAgeSeconds"] = max(0, now-snap.Fetched)
+	}
 	switch r.URL.Query().Get("view") {
 	case "", "summary":
 		if mode == "stale" {

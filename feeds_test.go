@@ -22,7 +22,11 @@ func TestFullPollWithMockedPublicFeeds(t *testing.T) {
 	d := now.Add(-2 * time.Minute).Format("15:04:05")
 	next := now.Add(4 * time.Minute).Format("15:04:05")
 	nextD := now.Add(5 * time.Minute).Format("15:04:05")
+	down := false
 	client = &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+		if down {
+			return nil, context.DeadlineExceeded
+		}
 		var xml string
 		switch {
 		case strings.HasSuffix(r.URL.Path, "getStationDataByCodeXML"):
@@ -46,6 +50,13 @@ func TestFullPollWithMockedPublicFeeds(t *testing.T) {
 	s.poll(context.Background())
 	if s.snap.Mode != "live" || s.snap.Stats.Tracked != 1 || s.snap.Stats.MovementFresh != 1 || s.snap.Stats.Held != 1 || len(s.snap.Windows["serpentine"]) != 0 || !hasID(s.snap.CrossingConflicts["serpentine"], trainID("E100", date, now.Unix())) {
 		t.Fatalf("unexpected snapshot %+v", s.snap)
+	}
+	down = true
+	s.poll(context.Background())
+	display := forecastForDisplay(s.snap, s.lastUsable, time.Now().Unix())
+	if s.snap.Mode != "unavailable" || s.snap.Stats.MovementRequests != 0 || display.Mode != "cached" || display.Fetched != s.lastUsable.Fetched ||
+		!hasID(display.CrossingConflicts["serpentine"], trainID("E100", date, now.Unix())) {
+		t.Fatalf("did not preserve the last good forecast: current=%+v display=%+v", s.snap, display)
 	}
 }
 

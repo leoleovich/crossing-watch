@@ -237,7 +237,7 @@ a { color: var(--accent); }
     </details>
   </div>
   <footer class="footer">
-    <div class="footer-links"><span>v0.5.29</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
+    <div class="footer-links"><span>v0.5.30</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
   </footer>
 </main>
 <script>
@@ -371,7 +371,8 @@ function render(){
  const limited=conflicts.size>0;
  const hints=new Map((snap?.timingPending?.[pref.crossing]||[]).map(h=>[h.id,h]));
  const pending=[...conflicts].map(id=>hints.get(id)||{id});
- const provisional=snap?.mode==='partial'&&t-snap.fetched<120;
+ const cached=snap?.mode==='cached'&&t-snap.fetched<300;
+ const provisional=cached||(snap?.mode==='partial'&&t-snap.fetched<120);
  const reconnecting=refreshFailed&&(fresh||provisional);
  const windows=(snap?.windows?.[pref.crossing]||[]).filter(x=>riskEnd(x)>t);
  const nominal=windows.filter(x=>x.end>t).sort((a,b)=>a.start-b.start||a.end-b.end);
@@ -380,7 +381,7 @@ function render(){
  const available=fresh||provisional;
  drawTimeline(nominal,t,fresh?a:null,available,pending);
  const hasEstimates=(fresh||provisional)&&visible.length>0;
- const incomplete=hasEstimates&&provisional&&!limited;
+ const incomplete=hasEstimates&&provisional&&!cached&&!limited;
  const chartNote=$('chart-note');
  chartNote.textContent=incomplete?'Feed coverage is limited.':'';
  chartNote.classList.toggle('hidden',!chartNote.textContent);
@@ -389,7 +390,7 @@ function render(){
  $('arrival').textContent=v?`Arrive around ${fmt(a)} · ${v.minutes} min`:'';$('arrival').title=v?.basis||'';
  $('arrival').classList.toggle('hidden',!v);
  $('feed').dataset.state=reconnecting||provisional||limited?'partial':snap?.mode||'loading';
- $('feed').textContent=demo?'Demo':reconnecting?'Reconnecting…':provisional?'Limited train data':fresh?'Live train data':snap?.mode==='loading'||!snap?'Connecting…':'Train data unavailable';
+ $('feed').textContent=demo?'Demo':cached?'Last forecast':reconnecting?'Reconnecting…':provisional?'Limited train data':fresh?'Live train data':snap?.mode==='loading'||!snap?'Connecting…':'Train data unavailable';
  const headline=$('headline'), explain=$('explain'), list=$('windows');
  const say=(value,detail='',warn=false)=>{
    if(headline.textContent!==value)headline.textContent=value;
@@ -404,7 +405,9 @@ function render(){
      list.textContent=loading?'Loading the schedule…':'No current estimates.';return;
    }
  }
- if(limited||provisional||reconnecting){
+ if(cached){
+   say('Showing the last forecast','Live train data is temporarily unavailable.',true);
+ }else if(limited||provisional||reconnecting){
    const next=visible[0];
    if(v)say('Arrival timing uncertain',reconnecting?'Showing the last update.':'',true);
    else if(next)say(next.start<=t?'Delay possible now':`Next estimated delay: ${fmt(next.start)}`,'',true);

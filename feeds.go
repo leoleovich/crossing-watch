@@ -212,7 +212,12 @@ func (s *Store) poll(ctx context.Context) {
 	}
 	t.Stats.CurrentFeed = cur.err == nil
 	// Bounded number of requests and concurrency. Oldest attempted service first.
-	candidates := t.candidates(now, detailBudget())
+	var candidates []*TrackedTrain
+	// A total primary-feed timeout is not a reason to run another full
+	// batch against the same upstream before the next refresh.
+	if len(good) != 0 || cur.err == nil {
+		candidates = t.candidates(now, detailBudget())
+	}
 	type detailResult struct {
 		x     *TrackedTrain
 		stops []Stop
@@ -256,6 +261,9 @@ func (s *Store) poll(ctx context.Context) {
 	diag := diagnostic(snap, t, s.boardStatus, s.currentStatus, started, s.pollSequence)
 	s.mu.Lock()
 	s.snap = snap
+	if snap.Mode == "live" || snap.Mode == "degraded" {
+		s.lastUsable = snap
+	}
 	s.diag = diag
 	s.mu.Unlock()
 }

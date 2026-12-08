@@ -234,9 +234,25 @@ func fetch(ctx context.Context, code string) ([]Row, error) {
 	return parseBoard(data, code, time.Now())
 }
 
+const forecastFallbackMaxAge = 5 * 60 // seconds from the original healthy forecast
+
+// Never change the forecast's issue time or extrapolate a new closure just
+// because upstream fails. Keep the failed poll in diagnostics separately.
+func forecastForDisplay(current, last Snapshot, now int64) Snapshot {
+	if current.Mode != "unavailable" || last.Fetched <= 0 ||
+		now < last.Fetched || now-last.Fetched >= forecastFallbackMaxAge {
+		return current
+	}
+	last.Mode = "cached"
+	last.Reasons = append(append([]Reason(nil), last.Reasons...),
+		Reason{"feed_unavailable_cached", "Showing the last forecast while the live feed is unavailable", 0})
+	return last
+}
+
 type Store struct {
 	mu            sync.RWMutex
 	snap          Snapshot
+	lastUsable    Snapshot
 	tracker       *Tracker
 	diag          DiagnosticSnapshot
 	boardStatus   map[string]FeedStatus // polling goroutine only
@@ -269,7 +285,7 @@ func (s *Store) handler() http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		s.mu.RLock()
 		defer s.mu.RUnlock()
-		json.NewEncoder(w).Encode(s.snap)
+		json.NewEncoder(w).Encode(forecastForDisplay(s.snap, s.lastUsable, time.Now().Unix()))
 	})
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok\n")) })
 	mux.HandleFunc("/api/metrics", func(w http.ResponseWriter, r *http.Request) {

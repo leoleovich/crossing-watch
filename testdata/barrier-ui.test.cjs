@@ -397,3 +397,19 @@ test('overlapping slots may identify distinct trains without promising one conti
   assert.doesNotMatch(v.listed,/ – /);
   assert.equal(v.bands.filter(n=>n.className==='chart-band overlap').length,2);
 });
+
+test('outage fallback shows the last forecast without promising a live wait', () => {
+  const v=render([windowAt(0,195,255),windowAt(350,560,620)],base,{mode:'cached',minutes:1});
+  assert.equal(v.headline,'Showing the last forecast');
+  assert.equal(v.elements.get('feed').textContent,'Last forecast');
+  assert.equal(v.rows.length,2);
+  assert.doesNotMatch(v.headline,/wait|no delay/i);
+  v.clock.now=base+234;
+  vm.runInContext('render()',v.ctx);
+  assert.equal(v.elements.get('windows').children.length,1);
+  assert.equal(v.elements.get('updated').textContent,'Updated 234s ago');
+  v.clock.now=base+300;
+  vm.runInContext('render()',v.ctx);
+  assert.equal(v.elements.get('windows').children.length,0);
+  assert.equal(v.elements.get('headline').textContent,'No reliable forecast');
+});
