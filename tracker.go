@@ -71,21 +71,25 @@ type TrackedTrain struct {
 	DetailStatus                                              FeedStatus
 }
 type TrackerStats struct {
-	Tracked            int             `json:"tracked"`
-	Held               int             `json:"held"`
-	Stale              int             `json:"stale"`
-	MovementFresh      int             `json:"movementFresh"`
-	MovementNeeded     int             `json:"movementNeeded"`
-	MovementRequests   int             `json:"movementRequests"`
-	CurrentFeed        bool            `json:"currentFeed"`
-	Validated          int64           `json:"validatedPredictions"`
-	MeanAbsError       float64         `json:"meanAbsoluteErrorSeconds"`
-	BaselineMAE        float64         `json:"baselineMeanAbsoluteErrorSeconds"`
-	LearnedSegments    int             `json:"learnedSegments"`
-	CongestionAdjusted int             `json:"congestionAdjusted"`
-	Evicted            int64           `json:"evicted"`
-	HorizonErrors      []HorizonMetric `json:"horizonErrors,omitempty"`
-	ValidationMethod   string          `json:"validationMethod"`
+	Tracked                      int             `json:"tracked"`
+	Held                         int             `json:"held"`
+	Stale                        int             `json:"stale"`
+	MovementFresh                int             `json:"movementFresh"`
+	MovementNeeded               int             `json:"movementNeeded"`
+	MovementRequests             int             `json:"movementRequests"`
+	CurrentFeed                  bool            `json:"currentFeed"`
+	Validated                    int64           `json:"validatedPredictions"`
+	MeanAbsError                 float64         `json:"meanAbsoluteErrorSeconds"`
+	BaselineMAE                  float64         `json:"baselineMeanAbsoluteErrorSeconds"`
+	LearnedSegments              int             `json:"learnedSegments"`
+	CongestionAdjusted           int             `json:"congestionAdjusted"`
+	FollowGraphLinked            int             `json:"followGraphLinked"`
+	FollowCrossingAdjusted       int             `json:"followCrossingAdjusted"`
+	ApproachCandidateAdjustments int             `json:"approachCandidateAdjustments"`
+	ApproachCandidateValidation  []HorizonMetric `json:"approachCandidateValidation,omitempty"`
+	Evicted                      int64           `json:"evicted"`
+	HorizonErrors                []HorizonMetric `json:"horizonErrors,omitempty"`
+	ValidationMethod             string          `json:"validationMethod"`
 }
 type Tracker struct {
 	Trains                     map[string]*TrackedTrain
@@ -94,6 +98,8 @@ type Tracker struct {
 	Runs                       map[string]*sampleSet
 	Dwells                     map[string]*sampleSet
 	HorizonTotals              map[int64]*horizonTotal
+	FollowClearance            clearanceHistory
+	CrossingOrder              map[string]crossingProgress
 	Stats                      TrackerStats
 	errorSum, baselineErrorSum int64
 }
@@ -387,6 +393,8 @@ type Plan struct {
 	Unresolved        bool
 	InferredDeparture bool
 	ReportedDeparture string
+	QueuedOnPath      bool
+	QueueBlockedAt    string
 	Uncertainty       int64
 	OrderKnown        bool
 }
@@ -885,6 +893,8 @@ func (t *Tracker) predictions(now int64) (map[string][]Train, TrackerStats) {
 		ps = append(ps, t.plan(x, now))
 	}
 	t.constrain(ps)
+	st.FollowGraphLinked = t.followGraph(ps, now)
+	t.projectOrder(ps, now)
 	t.LastPlans = make(map[string][]ForecastStop, len(ps))
 	for _, p := range ps {
 		t.LastPlans[p.X.ID] = append([]ForecastStop(nil), p.Stops...)
@@ -1039,11 +1049,14 @@ func (t *Tracker) predictions(now int64) (map[string][]Train, TrackerStats) {
 					// supplies the actual departure; this is still a projection.
 					t.CrossingConflicts[c.ID] = append(t.CrossingConflicts[c.ID], x.ID)
 				}
+				if p.QueuedOnPath {
+					basis = "Adjusted for train ahead on shared route"
+				}
 				if movingEstimate {
 					basis = "Learned run after observed departure"
 				}
 				if a.ActualD && b.ActualA {
-					basis = "Passage inferred from observed stops"
+					basis = observedPassageBasis
 				}
 				kind := x.Kind
 				if kind == "" {

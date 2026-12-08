@@ -246,6 +246,11 @@ func (s *Store) poll(ctx context.Context) {
 	now = time.Now().Unix()
 	t.Stats.MovementRequests = len(candidates)
 	pred, stats := t.predictions(now)
+	if len(good) != 0 {
+		stats.FollowCrossingAdjusted = t.constrainCrossingOrder(pred, now)
+		stats.ApproachCandidateAdjustments, stats.ApproachCandidateValidation =
+			s.approach.evaluate(pred, now, len(good) == len(stations) && cur.err == nil, t.CrossingOrder)
+	}
 	windows := map[string][]Window{}
 	s.mu.RLock()
 	previous := s.snap

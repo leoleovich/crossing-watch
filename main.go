@@ -253,6 +253,7 @@ type Store struct {
 	mu            sync.RWMutex
 	snap          Snapshot
 	lastUsable    Snapshot
+	approach      approachBias // polling goroutine only
 	tracker       *Tracker
 	diag          DiagnosticSnapshot
 	boardStatus   map[string]FeedStatus // polling goroutine only
