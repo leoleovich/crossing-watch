@@ -1,21 +1,15 @@
 package main
 
 import (
-	"crypto/ed25519"
-	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"testing"
 )
 
-func TestClosureReportsInMemoryAndProtectedDebug(t *testing.T) {
-	pub, key, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	reports := newClosureReports(base64.RawURLEncoding.EncodeToString(pub))
+func TestClosureReportsInMemoryAndExistingBundle(t *testing.T) {
+	reports := newClosureReports()
 	const n = 1796742000
 	live := Snapshot{Mode: "live", Fetched: n, Windows: map[string][]Window{"serpentine": {{Start: n + 10, End: n + 80, Trains: []Train{{ID: "DART1"}}}}}}
 	reports.forecast(&live, n)
@@ -49,35 +43,33 @@ func TestClosureReportsInMemoryAndProtectedDebug(t *testing.T) {
 	if c := req(valid); c != 200 {
 		t.Fatalf("retry: %d", c)
 	}
-	read := func(url, auth string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest("GET", url, nil)
-		if auth != "" {
-			r.Header.Set("Authorization", "CrossingReport "+auth)
-		}
+	read := func(url string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
-		h.ServeHTTP(w, r)
+		h.ServeHTTP(w, httptest.NewRequest("GET", url, nil))
 		return w
 	}
-	url := "/api/debug?view=closure-reports"
-	grant := func(n int64) string {
-		stamp := strconv.FormatInt(n, 10)
-		return stamp + "." + base64.RawURLEncoding.EncodeToString(ed25519.Sign(key, reportDebugMessage(stamp)))
+	url := "/api/debug?view=bundle"
+	w := read(url)
+	var doc struct {
+		Reports []map[string]any `json:"closureReports"`
 	}
-	token := grant(clock)
-	if w := read(url, grant(clock-31)); w.Code != 401 {
-		t.Fatalf("expired signature: %d", w.Code)
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &doc) != nil || len(doc.Reports) != 1 {
+		t.Fatalf("missing report in bundle: %d %s", w.Code, w.Body)
 	}
-	if w := read(url, ""); w.Code != 401 {
-		t.Fatalf("public reports: %d", w.Code)
+	entry := doc.Reports[0]
+	if len(entry) != 6 || entry["crossing"] != "serpentine" || entry["closed"] != float64(n) || entry["opened"] != float64(n+60) {
+		t.Fatalf("unexpected report fields: %v", entry)
 	}
-	if w := read(url, "wrong"); w.Code != 401 {
-		t.Fatalf("invalid token: %d", w.Code)
+	for _, field := range []string{"id", "ip", "received", "token", "device"} {
+		if _, ok := entry[field]; ok {
+			t.Fatalf("extra field exposed: %s", field)
+		}
 	}
-	if w := read("/api/debug?view=bundle", token); strings.Contains(w.Body.String(), `"closed"`) {
-		t.Fatal("public bundle contains reports")
+	if strings.Contains(w.Body.String(), e.ID) || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("bundle leaked the submission token or is cacheable")
 	}
-	if w := read(url, token); w.Code != 200 || strings.Count(w.Body.String(), `"crossing":"serpentine"`) != 1 || w.Header().Get("Cache-Control") != "private, no-store" {
-		t.Fatalf("protected read: %d %s", w.Code, w.Body)
+	if w := read("/api/forecast"); strings.Contains(w.Body.String(), `"closureReports"`) {
+		t.Fatal("report affected forecast payload")
 	}
 	after = Snapshot{Mode: "live", Fetched: n + 200}
 	reports.forecast(&after, n+200)
@@ -85,12 +77,14 @@ func TestClosureReportsInMemoryAndProtectedDebug(t *testing.T) {
 		t.Fatal("card persists 120 seconds after estimate")
 	}
 	clock += reportMaxAge
-	if w := read(url, grant(clock)); !strings.Contains(w.Body.String(), `"reports":[]`) {
-		t.Fatal("reports do not age out")
+	w = read(url)
+	if json.Unmarshal(w.Body.Bytes(), &doc) != nil || doc.Reports == nil || len(doc.Reports) != 0 {
+		t.Fatal("empty report list should persist after age-out")
 	}
+
 }
-func TestReportOverlapsAndNoPublicDebug(t *testing.T) {
-	r := newClosureReports("")
+func TestReportOverlapsAndNoSeparateDebug(t *testing.T) {
+	r := newClosureReports()
 	s := Snapshot{Mode: "live", Fetched: 1000, Windows: map[string][]Window{"lansdowne": {{Start: 999, End: 1060, Trains: []Train{{ID: "one"}}}, {Start: 1030, End: 1100, Trains: []Train{{ID: "two"}}}}}}
 	r.forecast(&s, 1110)
 	if len(s.RecentClosures) != 0 {
@@ -99,8 +93,8 @@ func TestReportOverlapsAndNoPublicDebug(t *testing.T) {
 	h := (&Store{reports: r}).handler()
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("GET", "/api/debug?view=closure-reports", nil))
-	if w.Code != 404 {
-		t.Fatalf("debug without token: %d", w.Code)
+	if w.Code != 400 {
+		t.Fatalf("unexpected separate debug view: %d", w.Code)
 	}
 	test := httptest.NewRequest("POST", "/api/closure-report", strings.NewReader("{}"))
 	test.Header.Set("Content-Type", "application/json")

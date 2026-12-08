@@ -1,16 +1,13 @@
 package main
 
 import (
-	"crypto/ed25519"
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"io"
 	"mime"
 	"net/http"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 )
@@ -40,38 +37,17 @@ type closureObservation struct {
 	Opened         int64  `json:"opened"`
 }
 type closureReports struct {
-	mu        sync.Mutex
-	known     map[string]savedEstimate
-	reports   []retainedObservation
-	verifyKey ed25519.PublicKey
+	mu      sync.Mutex
+	known   map[string]savedEstimate
+	reports []retainedObservation
 }
 type retainedObservation struct {
 	observation closureObservation
 	received    int64
 }
 
-func newClosureReports(publicKey string) *closureReports {
-	key, err := base64.RawURLEncoding.DecodeString(publicKey)
-	if err != nil || len(key) != ed25519.PublicKeySize {
-		key = nil
-	}
-	return &closureReports{known: map[string]savedEstimate{}, verifyKey: ed25519.PublicKey(key)}
-}
-func reportDebugMessage(t string) []byte {
-	return []byte("crossing-watch: read closure reports\n" + t)
-}
-func allowReportDebug(key ed25519.PublicKey, header string, n int64) bool {
-	grant, ok := strings.CutPrefix(header, "CrossingReport ")
-	if !ok || len(grant) > 110 {
-		return false
-	}
-	stamp, encoded, ok := strings.Cut(grant, ".")
-	issue, err := strconv.ParseInt(stamp, 10, 64)
-	if !ok || err != nil || issue < n-30 || issue > n+5 {
-		return false
-	}
-	sig, err := base64.RawURLEncoding.DecodeString(encoded)
-	return err == nil && ed25519.Verify(key, reportDebugMessage(stamp), sig)
+func newClosureReports() *closureReports {
+	return &closureReports{known: map[string]savedEstimate{}}
 }
 func (c *closureReports) prune(n int64) {
 	i := 0
@@ -83,26 +59,20 @@ func (c *closureReports) prune(n int64) {
 		c.reports = c.reports[:len(c.reports)-i]
 	}
 }
-func (c *closureReports) debug(w http.ResponseWriter, r *http.Request, n int64) {
-	w.Header().Set("Cache-Control", "private, no-store")
-	if c == nil || len(c.verifyKey) != ed25519.PublicKeySize {
-		http.NotFound(w, r)
-		return
-	}
-	if !allowReportDebug(c.verifyKey, r.Header.Get("Authorization"), n) {
-		w.Header().Set("WWW-Authenticate", "CrossingReport")
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
+
+// Copy only the anonymous observation fields; never expose tokens or receiver metadata.
+func (c *closureReports) observations(n int64) []closureObservation {
+	entries := make([]closureObservation, 0)
+	if c == nil {
+		return entries
 	}
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.prune(n)
-	entries := make([]closureObservation, 0, len(c.reports))
 	for _, e := range c.reports {
 		entries = append(entries, e.observation)
 	}
-	c.mu.Unlock()
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"reports": entries, "retentionSeconds": reportMaxAge, "maxReports": reportLimit})
+	return entries
 }
 func (c *closureReports) forecast(s *Snapshot, n int64) {
 	if c == nil {

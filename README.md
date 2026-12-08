@@ -98,9 +98,9 @@ sudo systemctl enable --now crossing-watch-auto-deploy.timer   # resume
 
 The most recent unambiguous estimate remains under the chart for two minutes. Observers can report the actual closing and reopening minutes. The form defaults to the estimated times and uses Dublin time. A report is an unverified observation for later comparison, not a live barrier reading, and cannot change forecasts.
 
-Reports are kept in process memory until the next restart, capped at 256 reports and 24 hours. No report files are written. Public debug endpoints never include individual reports.
+Reports are kept in process memory until the next restart, capped at 256 reports and 24 hours. No report files are written.
 
-To fetch reports privately, configure an Ed25519 public key in `CW_REPORT_DEBUG_PUBLIC_KEY` (32 raw bytes, base64url without padding). Use HTTPS and send `Authorization: CrossingReport <Unix seconds>.<base64url signature>` to `/api/debug?view=closure-reports`. Sign the bytes `crossing-watch: read closure reports`, followed by a newline and the Unix timestamp, with no trailing newline. Signatures expire after 30 seconds. The private key never goes on the server. The report view is disabled without a public key, while submitting reports still works. Capture reports to a private dataset before restarting the app if you need to retain them longer.
+Fetch the anonymous timing observations from the existing `/api/debug?view=bundle` response, under `closureReports`. No separate endpoint or key is required. Each row contains only the crossing, frozen forecast timestamps and the reported closing and reopening times. The bundle is public; do not include personal data in reports.
 
 ## Privacy
 
