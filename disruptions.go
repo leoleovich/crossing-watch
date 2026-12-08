@@ -8,6 +8,7 @@ import (
 const (
 	releaseEstimate   = int64(45)
 	reopeningEstimate = int64(20)
+	minimumPassageGap = int64(60)       // no modeled reopening below this headway
 	minimumStandalone = releaseEstimate // forecast guard, not a physical minimum
 	raisingReserve    = int64(8)
 	loweringReserve   = int64(26)
@@ -43,9 +44,9 @@ func canJoin(w Window, tr Train, c Crossing) bool {
 	return expressThenDART(first, prev) && opposite(prev, tr) && !canFitReopening(prev, tr)
 }
 
-// The opposing-train estimate assumes 5 seconds to raise and 10 to
-// lower, plus 20 fully open. Other pairs retain their more conservative
-// allowances. This is a forecast parameter, not a measured controller rule.
+// Preserve the cycle reserves when fitting gaps, and require at least
+// 60 seconds between estimated passages before considering a reopening.
+// These are forecast parameters, not measured controller rules.
 func passageReserves(prev, next Train) (raise, lower int64) {
 	if opposite(prev, next) {
 		return opposingRaise, opposingLower
@@ -55,7 +56,7 @@ func passageReserves(prev, next Train) (raise, lower int64) {
 
 func canFitReopening(prev, next Train) bool {
 	raise, lower := passageReserves(prev, next)
-	return next.ETA-prev.ETA >= raise+reopeningEstimate+lower
+	return next.ETA-prev.ETA >= max(minimumPassageGap, raise+reopeningEstimate+lower)
 }
 
 // Fit a nominal reopening without moving train ETAs or narrowing their risk

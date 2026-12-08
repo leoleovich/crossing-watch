@@ -66,8 +66,9 @@ func TestReopeningGapFitsWithoutMovingTrains(t *testing.T) {
 	for _, tc := range []struct{ eta, end, start, gap int64 }{
 		{1150, 1145, 1015, 0},  // Below the operational minimum.
 		{1153, 1145, 1018, 0},  // One second short.
-		{1154, 1108, 1128, 20}, // Exact operational minimum for same direction.
-		{1159, 1113, 1133, 20}, // Under a minute is possible in the same direction.
+		{1154, 1145, 1019, 0},  // No reopening below 60 seconds.
+		{1159, 1145, 1024, 0},  // One second below the threshold.
+		{1160, 1114, 1134, 20}, // Exact 60-second threshold.
 		{1170, 1124, 1144, 20}, // Release moves earlier to leave enough time to lower.
 		{1400, 1145, 1265, 0},  // Retain a naturally longer interval.
 		{1120, 1145, 985, 0},   // Passage estimates too close.
@@ -117,7 +118,7 @@ func TestNonstopExpressThenFollowingDART(t *testing.T) {
 		t.Fatal(w)
 	}
 	dart.ETA = 1150
-	extra.ETA = 1185 // opposite from the DART, must split despite existing exception
+	extra.ETA = 1210 // opposite from the DART, 60s can fit a separate reopening
 	w = disruptions(c, []Train{dart, express, extra}, 1000)
 	if len(w) != 2 || w[0].NominalCount != 2 || w[1].EstimatedBreakBefore != 20 {
 		t.Fatal(w)
@@ -130,17 +131,17 @@ func TestNonstopExpressThenFollowingDART(t *testing.T) {
 	}
 }
 
-func TestOpposingPairRemainsTogetherAt34ButFitsReopeningAt35(t *testing.T) {
+func TestOpposingPairRemainsTogetherAt59ButFitsReopeningAt60(t *testing.T) {
 	c := crossings[0]
 	a := Train{ID: "a", ETA: 1100, Direction: "N"}
-	b := Train{ID: "b", ETA: 1134, Direction: "S"}
+	b := Train{ID: "b", ETA: 1159, Direction: "S"}
 	w := disruptions(c, []Train{a, b}, 1000)
 	if len(w) != 1 || w[0].NominalCount != 2 {
 		t.Fatal(w)
 	}
-	b.ETA = 1135
+	b.ETA = 1160
 	w = disruptions(c, []Train{a, b}, 1000)
-	if len(w) != 2 || w[1].EstimatedBreakBefore != 20 || w[0].End != 1105 || w[1].Start != 1125 ||
+	if len(w) != 2 || w[1].EstimatedBreakBefore != 20 || w[0].End != 1130 || w[1].Start != 1150 ||
 		w[0].Trains[0].ETA != a.ETA || w[1].Trains[0].ETA != b.ETA {
 		t.Fatal(w)
 	}
@@ -206,23 +207,19 @@ func TestActivePairKeepsExistingETAWhenSecondWaitsAtAdjacentUpstreamPlatform(t *
 	}
 }
 
-func TestTwoNominalGapsCannotSqueezeMiddleClosureIntoASliver(t *testing.T) {
+func TestThreeNearbyAlternatingTrainsDoNotInventAnOpening(t *testing.T) {
 	c := crossings[0]
 	w := disruptions(c, []Train{
 		{ID: "first", ETA: 1100, Direction: "S"},
 		{ID: "middle", ETA: 1144, Direction: "N"},
 		{ID: "last", ETA: 1188, Direction: "S"},
 	}, 1000)
-	if len(w) != 3 || w[1].EstimatedBreakBefore != 20 || w[2].EstimatedBreakBefore != 0 {
+	if len(w) != 2 || w[0].NominalCount != 2 || w[1].EstimatedBreakBefore != 0 || w[1].Start > w[0].End {
 		t.Fatal(w)
 	}
 	for i, window := range w {
-		want := int64(1100 + i*44)
-		if window.End-window.Start < minimumStandalone || window.Trains[0].ETA != want {
+		if window.End-window.Start < minimumStandalone || window.Trains[0].ETA != int64(1100+i*88) {
 			t.Fatalf("changed passage time or manufactured a sliver: %+v", window)
 		}
-	}
-	if w[2].Start > w[1].End {
-		t.Fatal("promised reopening between overlapping windows", w)
 	}
 }

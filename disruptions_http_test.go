@@ -14,7 +14,7 @@ func TestGateCycleForecastAPI(t *testing.T) {
 		{ID: "b", Kind: "InterCity", PassThrough: true, ETA: 1120, Direction: "S"},
 		{ID: "c", Kind: "DART", ETA: 1173, Direction: "S"},
 		{ID: "d", Kind: "DART", ETA: 1200, Direction: "S"},
-		{ID: "e", Kind: "DART", ETA: 1254, Direction: "S"},
+		{ID: "e", Kind: "DART", ETA: 1260, Direction: "S"},
 	}, now)
 	s := &Store{clock: func() int64 { return now }, snap: Snapshot{Fetched: now, Crossings: []Crossing{c}, Windows: map[string][]Window{c.ID: windows}}}
 	w := httptest.NewRecorder()
@@ -26,7 +26,7 @@ func TestGateCycleForecastAPI(t *testing.T) {
 	got := snap.Windows[c.ID]
 	if len(got) != 3 || got[0].NominalCount != 3 ||
 		got[1].Start > got[0].End || got[1].EstimatedBreakBefore != 0 ||
-		got[1].End != 1200+raisingReserve || got[2].Start != 1254-loweringReserve || got[2].Start-got[1].End != reopeningEstimate || got[2].EstimatedBreakBefore != reopeningEstimate {
+		got[1].End != 1260-loweringReserve-reopeningEstimate || got[2].Start != 1260-loweringReserve || got[2].Start-got[1].End != reopeningEstimate || got[2].EstimatedBreakBefore != reopeningEstimate {
 		t.Fatal(got)
 	}
 }
