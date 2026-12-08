@@ -6,7 +6,7 @@ const vm = require('node:vm');
 
 const html=readFileSync(join(__dirname, '..', 'index.html'), 'utf8');
 const script = html.split('<script>')[1].split('</script>')[0];
-const startup = "$('refresh').onclick=refresh;persist();selectUI();refresh();";
+const startup = "persist();selectUI();refresh();";
 assert.ok(script.includes(startup));
 const methods = script.slice(0, script.indexOf(startup));
 const base = 1796652800;
@@ -162,7 +162,7 @@ test('multiple unresolved cycles do not add a separate banner', () => {
 });
 test('the schedule stays in the crossing card at all widths', () => {
   const card=html.split('<section class="panel forecast"')[1].split('<footer')[0];
-  assert.match(card, /<\/select>[\s\S]*<section class="schedule"[\s\S]*id="windows"[\s\S]*<\/section>[\s\S]*id="refresh"[\s\S]*<\/section>/);
+  assert.match(card, /<\/select>[\s\S]*<section class="schedule"[\s\S]*id="windows"[\s\S]*<\/section>[\s\S]*id="updated"[\s\S]*<\/section>/);
   assert.ok(card.indexOf('id="timeline"')<card.indexOf('id="windows"'));
   assert.doesNotMatch(html,/grid-template-areas/);
 });
@@ -522,4 +522,10 @@ test('observed Dublin minutes resolve around midnight and across the repeated ho
  assert.equal(vm.runInContext(`observedMinute('23:59',${ref})`,v.ctx),Date.parse('2026-12-08T23:59:00Z')/1000);
  const repeated=Date.parse('2026-10-25T01:03:00Z')/1000;
  assert.equal(vm.runInContext(`observedMinute('01:02',${repeated})`,v.ctx),Date.parse('2026-10-25T01:02:00Z')/1000);
+});
+
+test('forecasts auto-refresh while visible without a manual button',()=>{
+  assert.doesNotMatch(html,/id="refresh"|>Refresh<\/button>/);
+  assert.match(script,/setInterval\(\(\)=>\{if\(!document\.hidden\)\{if\(!demo\)refresh\(\);else render\(\)\}\},15000\)/);
+  assert.match(script,/visibilitychange.*render\(\);refresh\(\)/);
 });

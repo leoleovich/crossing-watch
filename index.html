@@ -51,7 +51,6 @@ label, .group-label { display: block; margin-bottom: 7px; }
 .share-actions { min-width: 0; margin-bottom: 9px; }
 .share-actions input { width: 100%; }
 .share-actions p:empty { display: none; }
-.refresh-button { margin-left: auto; }
 .forecast-tip { font-size: .75rem; margin-top: 6px; color: var(--sub); }
 .chart { margin-top: 12px; }
 .chart-track { position: relative; height: 19px; border-radius: 5px; overflow: hidden; background: var(--soft); }
@@ -202,12 +201,12 @@ a { color: var(--accent); }
         </aside>
         <div id="windows" class="muted">Loading…</div>
       </section>
-      <div class="row metadata"><small id="updated"></small><button id="refresh" class="inline-action refresh-button" type="button">Refresh</button></div>
+      <div class="row metadata"><small id="updated"></small></div>
       <p class="forecast-tip">Estimates from train data, not live barrier status.</p>
     </section>
   </div>
   <footer class="footer">
-    <div class="footer-links"><span>v0.5.48</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a></div>
+    <div class="footer-links"><span>v0.5.49</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a></div>
   </footer>
 </main>
 <script>
@@ -538,5 +537,5 @@ async function refresh(){
    render();
  }
 }
-$('refresh').onclick=refresh;persist();selectUI();refresh();setInterval(()=>{if(!document.hidden){if(!demo)refresh();else render()}},15000);setInterval(()=>{if(!document.hidden)render()},1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){render();refresh()}});if(!demo&&'serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('/sw.js').catch(()=>{});
+persist();selectUI();refresh();setInterval(()=>{if(!document.hidden){if(!demo)refresh();else render()}},15000);setInterval(()=>{if(!document.hidden)render()},1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){render();refresh()}});if(!demo&&'serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('/sw.js').catch(()=>{});
 </script></body></html>
