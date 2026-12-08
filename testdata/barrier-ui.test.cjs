@@ -102,11 +102,12 @@ test('conflicting times show no combined end, wait countdown, or unearned break'
   assert.equal(v.rows.length,1);
   assert.equal(v.headline,'Delay possible at your arrival');
   assert.equal(v.detail,'');
-  assert.match(v.elements.get('chart-note').textContent,/no clear reopening time/);
+  assert.equal(v.elements.get('chart-note').classList.contains('hidden'),true);
   assert.doesNotMatch(v.listed,/uncertain|reopening/i);
   assert.doesNotMatch(v.listed,/ – |second break/);
-  assert.equal(v.bands.filter(n=>n.className==='chart-band uncertain').length,2);
-  assert.equal(v.elements.get('chart-note').classList.contains('hidden'),false);
+  assert.equal(v.bands.filter(n=>n.className==='chart-band overlap').length,2);
+  assert.match(v.bands.find(n=>n.className==='chart-band overlap').title,/reopening between trains isn’t estimated/);
+
 });
 test('separate cycles show just the number of trains expected', () => {
   const one=windowAt(0,195,255);
@@ -121,7 +122,7 @@ test('overlapping cycles do not masquerade as one multi-train closure', () => {
   const v=render([windowAt(0,195,255),windowAt(170,390,450)],base);
   assert.equal(v.rows.length,1);
   assert.doesNotMatch(v.listed,/\d trains?/);
-  assert.ok(v.bands.filter(n=>n.className.includes('uncertain')).every(n=>!n.textContent&&!n.dataset.trains));
+  assert.ok(v.bands.filter(n=>n.className.includes('overlap')).every(n=>!n.textContent&&!n.dataset.trains));
   assert.match(v.listed,/Around/);
 });
 test('a very short bar uses its color without spilling its number', () => {
@@ -167,14 +168,13 @@ test('limited coverage still shows the schedule and does not give confident trip
   assert.match(limitedEmpty.listed,/No reliable estimate/);
   assert.equal(limitedEmpty.elements.get('chart-note').classList.contains('hidden'),true);
 });
-test('multiple unresolved cycles share one explanation beside the graph', () => {
+test('multiple unresolved cycles do not add a separate banner', () => {
   const v=render([windowAt(60,240,300),windowAt(210,390,450),windowAt(600,780,840),windowAt(740,920,980)],base,
     {conflicts:['missing movement']});
   assert.equal(v.rows.length,2);
   assert.match(v.listed,/Around/);
   assert.doesNotMatch(v.listed,/uncertain|missing|reopening/i);
-  assert.equal(v.elements.get('chart-note').textContent,'Striped estimates have no clear reopening time.');
-  assert.equal(v.elements.get('chart-note').classList.contains('hidden'),false);
+  assert.equal(v.elements.get('chart-note').classList.contains('hidden'),true);
 });
 test('the schedule stays in the crossing card at all widths, above optional arrival settings', () => {
   const card=html.split('<section class="panel forecast"')[1].split('<details class="panel journey"')[0];
@@ -379,4 +379,21 @@ test('multiple pending markers remain distinct from the train count per closure'
   assert.equal(v.elements.get('chart-unconfirmed-key').classList.contains('hidden'),false);
   assert.doesNotMatch(html, /id="pending-row"|Timing updates pending/);
   assert.match(v.listed,/1 train/);
+});
+
+test('a known train with a forecast slot gets one solid bar and no duplicate dashed marker', () => {
+  const x={...windowAt(40,235,295),trains:[{id:'one'},{id:'two'}]};
+  const v=render([x],base,{conflicts:['one','two','unplaced'],timingPending:[
+    {id:'one',start:base+90,end:base+210},{id:'two',start:base+100,end:base+220},{id:'unplaced',start:base+390,end:base+450}
+  ]});
+  assert.deepEqual(v.bands.map(n=>[n.textContent,n.dataset.trains]),[['2','2']]);
+  assert.equal(v.elements.get('timeline').children.filter(n=>n.className==='chart-train').length,1);
+});
+test('overlapping slots may identify distinct trains without promising one continuous closure', () => {
+  const slot=(s,e,id)=>({...windowAt(s,e,e+60),trains:[{id}]});
+  const v=render([slot(0,195,'one'),slot(160,420,'two'),slot(405,643,'two')],base);
+  assert.equal(v.rows.length,1);
+  assert.match(v.listed,/Around.*2 trains expected/);
+  assert.doesNotMatch(v.listed,/ – /);
+  assert.equal(v.bands.filter(n=>n.className==='chart-band overlap').length,2);
 });
