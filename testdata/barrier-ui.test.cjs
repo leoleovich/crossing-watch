@@ -297,6 +297,12 @@ test('a failed refresh keeps a fresh plot and the original timestamp, then expir
 
   clock.now=base+120;
   vm.runInContext('render()',ctx);
+  assert.equal(elements.get('feed').textContent,'Last forecast');
+  assert.equal(elements.get('updated').textContent,'Updated 120s ago');
+  assert.equal(elements.get('timeline').children.filter(n=>n.tag==='i').length,1);
+  assert.equal(elements.get('headline').textContent,'Showing the last forecast');
+  clock.now=base+300;
+  vm.runInContext('render()',ctx);
   assert.equal(elements.get('feed').textContent,'Train data unavailable');
   assert.equal(elements.get('headline').textContent,'No reliable forecast');
   assert.equal(elements.get('timeline').children.filter(n=>n.tag==='i').length,0);
@@ -314,7 +320,7 @@ test('failed startup is unavailable, and a successful refresh clears the warning
   assert.equal(elements.get('feed').textContent,'Live train data');
   assert.equal(elements.get('timeline').children.filter(n=>n.tag==='i').length,1);
 });
-test('a successful server response reporting unavailable replaces a cached forecast', async () => {
+test('an upstream outage retains the earlier forecast without refreshing its timestamp', async () => {
   let outage=false;
   const {ctx,elements}=render([windowAt(180,360,400)],base,{fetchImpl:async()=>{
     if(!outage)throw new Error('network failure');
@@ -324,8 +330,9 @@ test('a successful server response reporting unavailable replaces a cached forec
   assert.equal(elements.get('feed').textContent,'Reconnecting…');
   outage=true;
   await vm.runInContext('refresh()',ctx);
-  assert.equal(elements.get('feed').textContent,'Train data unavailable');
-  assert.equal(elements.get('timeline').children.filter(n=>n.tag==='i').length,0);
+  assert.equal(elements.get('feed').textContent,'Last forecast');
+  assert.equal(elements.get('updated').textContent,'Updated 0s ago');
+  assert.equal(elements.get('timeline').children.filter(n=>n.tag==='i').length,1);
 });
 test('a modeled three-train cycle shows three trains and its own graph color', () => {
   const x={...windowAt(0,195,255), nominalCount:3, trains:[
@@ -412,4 +419,12 @@ test('outage fallback shows the last forecast without promising a live wait', ()
   vm.runInContext('render()',v.ctx);
   assert.equal(v.elements.get('windows').children.length,0);
   assert.equal(v.elements.get('headline').textContent,'No reliable forecast');
+});
+
+test('forecast failures schedule short, bounded foreground retries', () => {
+  const {ctx}=render([],base);
+  const timers=[];
+  ctx.setTimeout=(fn,delay)=>{timers.push(delay);return 1;};
+  vm.runInContext('queueForecastRetry(); forecastRetryTimer=null; queueForecastRetry(); forecastRetryTimer=null; queueForecastRetry()',ctx);
+  assert.deepEqual(timers,[4000,8000]);
 });

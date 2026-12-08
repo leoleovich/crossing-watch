@@ -24,7 +24,7 @@ func TestReplayHTTPAllCrossings(t *testing.T) {
 		}
 	}
 	snap.Reasons = qualityReasons(snap)
-	s := &Store{tracker: q, snap: snap, diag: diagnostic(snap, q, b.Diagnostics.Boards, b.Diagnostics.Current, time.Now(), 1)}
+	s := &Store{clock: func() int64 { return n }, tracker: q, snap: snap, diag: diagnostic(snap, q, b.Diagnostics.Boards, b.Diagnostics.Current, time.Now(), 1)}
 	srv := httptest.NewServer(s.handler())
 	defer srv.Close()
 	for _, path := range []string{"/", "/sw.js", "/api/forecast", "/api/metrics", "/api/debug", "/api/debug?view=bundle", "/api/debug?view=trains"} {

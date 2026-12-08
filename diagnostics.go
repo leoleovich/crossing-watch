@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const version = "0.5.32"
+const version = "0.5.33"
 const snapshotFresh = 120 // seconds; matches the UI
 
 // Feed observations record transport/parsing results, not confirmed source freshness.
@@ -165,7 +165,7 @@ func (s *Store) debugHandler(w http.ResponseWriter, r *http.Request) {
 		respond(405, map[string]string{"error": "method not allowed"})
 		return
 	}
-	now := time.Now().Unix()
+	now := s.nowSeconds()
 	s.mu.RLock()
 	d, snap := s.diag, forecastForDisplay(s.snap, s.lastUsable, now)
 	s.mu.RUnlock()

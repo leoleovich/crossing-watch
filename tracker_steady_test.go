@@ -48,7 +48,7 @@ func TestForecastAPIUsesSupportedReleaseAndExpiresWithoutSliding(t *testing.T) {
 			}, now)
 		}
 		pred, _ := q.predictions(now)
-		s := &Store{snap: Snapshot{Fetched: now, Windows: map[string][]Window{}, CrossingConflicts: q.CrossingConflicts}, tracker: q}
+		s := &Store{clock: func() int64 { return now }, snap: Snapshot{Fetched: now, Windows: map[string][]Window{}, CrossingConflicts: q.CrossingConflicts}, tracker: q}
 		for _, c := range crossings {
 			s.snap.Windows[c.ID] = disruptions(c, pred[c.ID], now)
 		}

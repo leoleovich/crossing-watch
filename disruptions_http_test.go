@@ -16,7 +16,7 @@ func TestGateCycleForecastAPI(t *testing.T) {
 		{ID: "d", Kind: "DART", ETA: 1200, Direction: "S"},
 		{ID: "e", Kind: "DART", ETA: 1254, Direction: "S"},
 	}, now)
-	s := &Store{snap: Snapshot{Fetched: now, Crossings: []Crossing{c}, Windows: map[string][]Window{c.ID: windows}}}
+	s := &Store{clock: func() int64 { return now }, snap: Snapshot{Fetched: now, Crossings: []Crossing{c}, Windows: map[string][]Window{c.ID: windows}}}
 	w := httptest.NewRecorder()
 	s.handler().ServeHTTP(w, httptest.NewRequest("GET", "/api/forecast", nil))
 	var snap Snapshot

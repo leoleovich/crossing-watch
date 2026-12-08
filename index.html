@@ -237,7 +237,7 @@ a { color: var(--accent); }
     </details>
   </div>
   <footer class="footer">
-    <div class="footer-links"><span>v0.5.32</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
+    <div class="footer-links"><span>v0.5.33</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
   </footer>
 </main>
 <script>
@@ -371,7 +371,7 @@ function render(){
  const limited=conflicts.size>0;
  const hints=new Map((snap?.timingPending?.[pref.crossing]||[]).map(h=>[h.id,h]));
  const pending=[...conflicts].map(id=>hints.get(id)||{id});
- const cached=snap?.mode==='cached'&&t-snap.fetched<300;
+ const cached=!!recentForecast(snap,t)&&(snap.mode==='cached'||refreshFailed&&!fresh);
  const provisional=cached||(snap?.mode==='partial'&&t-snap.fetched<120);
  const reconnecting=refreshFailed&&(fresh||provisional);
  const windows=(snap?.windows?.[pref.crossing]||[]).filter(x=>riskEnd(x)>t);
@@ -459,18 +459,44 @@ function synthetic(){
  }
  return {mode:'demo',fetched:t,crossings:crossingList,windows};
 }
-let refreshing=false,refreshFailed=false;
+const recentForecast=(value,t)=>{
+ if(!value||!['live','degraded','partial','cached'].includes(value.mode)||!Number.isFinite(value.fetched)||value.fetched<=0||
+    value.fetched>t+5||t-value.fetched>=300||!value.windows)return null;
+ return {...value,mode:'cached'};
+};
+let refreshing=false,refreshFailed=false,forecastFailures=0,forecastRetryTimer=null,lastClientGood=null;
+function queueForecastRetry(){
+ forecastFailures++;
+ if(forecastFailures>2||forecastRetryTimer!==null)return;
+ forecastRetryTimer=setTimeout(()=>{
+   forecastRetryTimer=null;
+   if(!document.hidden)refresh();
+ },forecastFailures===1?4000:8000);
+ forecastRetryTimer?.unref?.();
+}
 async function refresh(){
  if(refreshing)return;
  refreshing=true;
  try{
-   snap=demo?synthetic():await fetchDeadline('/api/forecast',{cache:'no-store'});
+   const next=demo?synthetic():await fetchDeadline('/api/forecast',{cache:'no-store'});
+   if(['live','degraded'].includes(next.mode))lastClientGood=next;
+   if(next.mode==='cached'||next.mode==='unavailable'||next.mode==='loading'){
+     const local=recentForecast(lastClientGood,now())||recentForecast(snap,now());
+     snap=next.mode==='cached'?next:local||next;
+     queueForecastRetry();
+   }else{
+     snap=next;
+     forecastFailures=0;
+     if(forecastRetryTimer!==null){ clearTimeout(forecastRetryTimer);forecastRetryTimer=null; }
+   }
    refreshFailed=false;
  }catch{
    refreshFailed=true;
-   // A transport failure does not invalidate a still-fresh forecast.
-   // render() keeps enforcing the original snapshot's freshness limit.
-   if(!snap||snap.mode==='loading')snap={mode:'unavailable',windows:{}};
+   // Show the original forecast, not an invented update after a timeout.
+   if(!snap||snap.mode==='loading'||snap.mode==='unavailable'){
+     snap=recentForecast(lastClientGood,now())||{mode:'unavailable',windows:{}};
+   }
+   queueForecastRetry();
  }finally{
    refreshing=false;
    render();
