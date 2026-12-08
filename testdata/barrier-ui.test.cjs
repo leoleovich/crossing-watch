@@ -106,7 +106,7 @@ test('conflicting times show no combined end, wait countdown, or unearned break'
   assert.equal(v.elements.get('chart-note').classList.contains('hidden'),true);
   assert.doesNotMatch(v.listed,/uncertain|reopening/i);
   assert.doesNotMatch(v.listed,/ – |second break/);
-  assert.equal(v.bands.filter(n=>n.className==='chart-band overlap').length,2);
+  assert.equal(v.bands.filter(n=>n.className==='chart-band overlap').length,1);
   assert.match(v.bands.find(n=>n.className==='chart-band overlap').title,/reopening between trains isn’t estimated/);
 
 });
@@ -408,7 +408,7 @@ test('overlapping slots may identify distinct trains without promising one conti
   assert.equal(v.rows.length,1);
   assert.match(v.listed,/Around.*2 trains expected/);
   assert.doesNotMatch(v.listed,/ – /);
-  assert.equal(v.bands.filter(n=>n.className==='chart-band overlap').length,2);
+  assert.equal(v.bands.filter(n=>n.className==='chart-band overlap').length,1);
 });
 
 test('outage fallback shows the last forecast without promising a live wait', () => {
@@ -440,4 +440,17 @@ test('a clipped edge retains the count without widening the delay bar', () => {
   assert.deepEqual(v.counts.map(n=>[n.textContent,n.className]),[['1','chart-count compact'],['1','chart-count compact']]);
   assert.deepEqual(v.bands.map(n=>Math.round(parseFloat(n.style.width)*18)),[5,5]);
   assert.ok(v.counts.every(n=>n.style.left.startsWith('clamp(4px')));
+});
+
+test('the Serpentine edge shows a single outlined cluster with the same count as its row', () => {
+  const make=(s,e,ids)=>({...windowAt(s,e,e+60),trains:ids.map(id=>({id}))});
+  const v=render([make(1440,1635,['prior']),make(1655,1858,['south','north']),make(1696,1891,['next']),make(1911,2080,['outside'])],base);
+  assert.equal(v.rows.length,2);
+  assert.match(v.rows[1].children.at(-1).children.find(n=>n.className==='window-trains').textContent,/^3 trains expected$/);
+  assert.deepEqual(v.bands.map(n=>n.className),['chart-band','chart-band overlap']);
+  assert.equal(v.bands[1].dataset.trains,undefined);
+  assert.deepEqual(v.counts.map(n=>n.textContent),['1','3']);
+  assert.equal(Math.round(parseFloat(v.bands[1].style.width)*18),145);
+  assert.equal(v.elements.get('chart-overlap-key').classList.contains('hidden'),false);
+  assert.equal(v.elements.get('chart-triple-key').classList.contains('hidden'),true);
 });
