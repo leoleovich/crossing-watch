@@ -43,6 +43,9 @@ func TestBrowserIcons(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+	if !strings.Contains(w.Body.String(), `<img class="brand-mark" src="/icon.svg?v=red-signal" width="42" height="42" alt=""`) {
+		t.Error("header does not use the same icon as the browser")
+	}
 	for _, link := range []string{`rel="icon" href="/favicon.ico?v=red-signal"`, `type="image/svg+xml" href="/icon.svg?v=red-signal"`, `rel="apple-touch-icon" href="/icon.png?v=red-signal"`} {
 		if !strings.Contains(w.Body.String(), link) {
 			t.Errorf("missing %s", link)

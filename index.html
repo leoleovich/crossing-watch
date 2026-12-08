@@ -32,11 +32,7 @@ header, .row, .section-top, .forecast-top {
 }
 header { margin-bottom: 11px; }
 .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.brand-mark {
-  display: grid; place-items: center; flex: 0 0 42px; height: 42px; border-radius: 13px;
-  color: var(--on-accent); background: var(--accent);
-}
-.brand-mark svg { width: 30px; height: 30px; }
+.brand-mark { display: block; flex: 0 0 42px; width: 42px; height: 42px; }
 .eyebrow, .status, label, .group-label {
   color: var(--sub); font-size: .69rem; line-height: 1.35; font-weight: 750;
   letter-spacing: .09em; text-transform: uppercase;
@@ -190,12 +186,7 @@ a { color: var(--accent); }
 <main>
   <header>
     <div class="brand">
-      <div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M15 35 10 42m23-7 5 7" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
-  <rect x="10" y="6" width="28" height="31" rx="7" fill="#fff"/>
-  <rect x="14" y="12" width="20" height="11" rx="2.5" fill="#075d66"/>
-  <circle cx="17.5" cy="30" r="2.5" fill="#075d66"/>
-  <circle cx="30.5" cy="30" r="2.5" fill="#075d66"/>
-</svg></div>
+      <img class="brand-mark" src="/icon.svg?v=red-signal" width="42" height="42" alt="" aria-hidden="true">
       <div><p class="eyebrow">South Dublin · DART</p><h1>Crossing Watch</h1></div>
     </div>
     <button id="share" class="quiet group-button hidden" type="button"><svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 12V2m-3 3 3-3 3 3m1 3h3v10H3V8h3"/></svg>Share</button>
@@ -241,7 +232,7 @@ a { color: var(--accent); }
     </details>
   </div>
   <footer class="footer">
-    <div class="footer-links"><span>v0.5.35</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
+    <div class="footer-links"><span>v0.5.36</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
   </footer>
 </main>
 <script>
