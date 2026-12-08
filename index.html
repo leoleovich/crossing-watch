@@ -59,11 +59,6 @@ label, .group-label { display: block; margin-bottom: 7px; }
 .forecast-tip { font-size: .75rem; margin-top: 6px; color: var(--sub); }
 .chart { margin-top: 12px; }
 .chart-track { position: relative; height: 19px; border-radius: 5px; overflow: hidden; background: var(--soft); }
-.chart-track::before {
-  position: absolute; inset: 0; content: "";
-  background-image: linear-gradient(to right, transparent calc(100% - 1px), var(--line) calc(100% - 1px));
-  background-size: calc(100% / 3) 100%;
-}
 .chart-track[aria-disabled="true"] { background: var(--line); }
 .chart-band { position: absolute; top: 2px; bottom: 2px; background: var(--line); }
 .chart-count {
@@ -209,7 +204,7 @@ a { color: var(--accent); }
     </details>
   </div>
   <footer class="footer">
-    <div class="footer-links"><span>v0.5.40</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
+    <div class="footer-links"><span>v0.5.41</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
   </footer>
 </main>
 <script>

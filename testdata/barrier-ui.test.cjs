@@ -430,3 +430,10 @@ test('forecast card has times, counts and one update line, without status badges
   assert.match(part,/id="updated"/);
   assert.match(part,/not live barrier status/);
 });
+
+test('timeline uses the printed minute scale without drawing fake bars for ticks', () => {
+  assert.doesNotMatch(html,/\.chart-track::before/);
+  assert.match(html,/Now<\/span><span>\+10 min<\/span><span>\+20 min<\/span><span>\+30 min/);
+  const v=render([windowAt(1650,1800,1890)],base);
+  assert.equal(v.bands.length,1);
+});
