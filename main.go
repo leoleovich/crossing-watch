@@ -288,6 +288,7 @@ type Store struct {
 	currentStatus FeedStatus
 	pollSequence  uint64
 	timingCache   map[string]map[string]timingReference // polling goroutine only
+	movementCarry map[string]map[string]carryEstimate   // polling goroutine only
 }
 
 func (s *Store) nowSeconds() int64 {

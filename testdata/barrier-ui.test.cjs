@@ -165,7 +165,6 @@ test('limited coverage still shows the schedule and does not give confident trip
   assert.equal(unresolved.headline, 'Arrival timing uncertain');
   assert.equal(unresolved.elements.get('feed').textContent, 'Live train data');
   assert.equal(unresolved.rows.length,1);
-  assert.equal(unresolved.elements.get('chart-unconfirmed-key').classList.contains('hidden'),true);
   assert.doesNotMatch(unresolved.listed,/missing|uncertain/);
   const limitedEmpty=render([],base,{conflicts:['uncertain']});
   assert.equal(limitedEmpty.headline,'Timing uncertain');
@@ -357,51 +356,17 @@ test('the footer omits display mode and diagnostic links but keeps a forecast di
   assert.match(html, /Estimates from train data, not live barrier status/);
 });
 
-test('a dashed train occupies its last estimated spot until revised or off the timeline', () => {
-  const hint={id:'one',start:base+90,end:base+210,station:'LDWNE'};
-  const v=render([],base,{conflicts:['one'],timingPending:[hint]});
-  const markers=()=>v.elements.get('timeline').children.filter(n=>n.className.split(' ').includes('chart-train'));
-  assert.equal(markers().length,1);
-  assert.equal(Math.round(parseFloat(markers()[0].style.left)*18),150);
-  assert.match(markers()[0].title,/last seen at Lansdowne Road/);
-  assert.equal(v.elements.get('chart-unconfirmed-key').classList.contains('hidden'),false);
-  assert.match(html, /class="chart-key"[^\n]*Unconfirmed train/);
-  assert.equal(v.rows.length,0);
-  vm.runInContext('snap.timingPending.serpentine[0]={id:"one", start:fetched+210, end:fetched+330}; render()',v.ctx);
-  assert.equal(Math.round(parseFloat(markers()[0].style.left)*18),270);
-  v.clock.now=base+300;
-  vm.runInContext('snap.fetched=fetched+300; render()',v.ctx);
-  assert.equal(markers().length,0); // Never move a past ETA to Now.
-  assert.equal(v.elements.get('chart-unconfirmed-key').classList.contains('hidden'),true);
-  vm.runInContext('snap.crossingConflicts.serpentine=[]; render()',v.ctx);
-  assert.equal(markers().length,0);
-  assert.equal(v.elements.get('chart-unconfirmed-key').classList.contains('hidden'),true);
-});
-test('missing or out-of-range estimates never fabricate a marker', () => {
-  const v=render([],base,{conflicts:['one','later'],timingPending:[{id:'one',station:'SMONT'},{id:'later',start:base+1840,end:base+1900}]});
-  assert.equal(v.elements.get('timeline').children.some(n=>n.className==='chart-train'),false);
-  assert.equal(v.elements.get('chart-unconfirmed-key').classList.contains('hidden'),true);
-  assert.notEqual(v.headline,'No delay estimated');
-});
-
-test('multiple pending markers remain distinct from the train count per closure', () => {
-  const hints=[{id:'one',start:base+90,end:base+210},{id:'two',start:base+210,end:base+330},{id:'three',start:base+360,end:base+480}];
-  const v=render([windowAt(600,150,45)],base,{conflicts:hints.map(h=>h.id),timingPending:hints});
-  assert.equal(v.elements.get('timeline').children.filter(n=>n.className==='chart-train').length,3);
-  assert.equal(v.elements.get('chart-unconfirmed-key').classList.contains('hidden'),false);
-  assert.doesNotMatch(html, /id="pending-row"|Timing updates pending/);
-  assert.match(v.listed,/1 train/);
-});
-
-test('a known train with a forecast slot gets one solid bar and no duplicate dashed marker', () => {
-  const x={...windowAt(40,235,295),trains:[{id:'one'},{id:'two'}]};
-  const v=render([x],base,{conflicts:['one','two','unplaced'],timingPending:[
-    {id:'one',start:base+90,end:base+210},{id:'two',start:base+100,end:base+220},{id:'unplaced',start:base+390,end:base+450}
+test('legacy pending hints do not add standalone markers or duplicate projected trains', () => {
+  const x={...windowAt(40,235,295),trains:[{id:'carried',basis:'Projected from last train movement'}]};
+  const v=render([x],base,{conflicts:['carried','unplaced'],timingPending:[
+    {id:'carried',start:base+90,end:base+210},{id:'unplaced',start:base+390,end:base+450}
   ]});
-  assert.deepEqual(v.bands.map(n=>n.dataset.trains),['2']);
-  assert.deepEqual(v.counts.map(n=>n.textContent),['2']);
-  assert.equal(v.elements.get('timeline').children.filter(n=>n.className==='chart-train').length,1);
+  assert.deepEqual(v.bands.map(n=>n.dataset.trains),['1']);
+  assert.deepEqual(v.counts.map(n=>n.textContent),['1']);
+  assert.equal(v.elements.get('timeline').children.some(n=>n.className==='chart-train'),false);
+  assert.doesNotMatch(html,/Unconfirmed train|chart-unconfirmed-key/);
 });
+
 test('overlapping slots may identify distinct trains without promising one continuous closure', () => {
   const slot=(s,e,id)=>({...windowAt(s,e,e+60),trains:[{id}]});
   const v=render([slot(0,195,'one'),slot(160,420,'two'),slot(405,643,'two')],base);

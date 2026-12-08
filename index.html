@@ -77,12 +77,6 @@ label, .group-label { display: block; margin-bottom: 7px; }
 .chart-band[data-trains="1"] { background: var(--delay-band); }
 .chart-band[data-trains="2"], .chart-swatch.pair { background: var(--pair-band); }
 .chart-band[data-trains="3"], .chart-swatch.triple { background: var(--multi-band); }
-.chart-train, .chart-swatch.unconfirmed {
-  box-sizing: border-box; border: 2px dashed var(--sub); background: var(--paper); border-radius: 2px;
-}
-.chart-train {
-  position: absolute; top: 3px; bottom: 3px; width: 18px; transform: translateX(-50%); z-index: 2;
-}
 .chart-band.overlap {
   box-sizing: border-box; background: var(--paper);
   border: 1px solid var(--sub); border-radius: 2px;
@@ -96,7 +90,6 @@ label, .group-label { display: block; margin-bottom: 7px; }
 .chart-key span { display: inline-flex; align-items: center; gap: 4px; }
 .chart-swatch { width: 10px; height: 7px; border-radius: 1px; background: var(--delay-band); }
 .chart-arrival { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--fg); z-index: 1; }
-.chart-swatch.unconfirmed { width: 14px; height: 9px; border-width: 1px; }
 .chart-swatch.arrival { width: 2px; height: 9px; background: var(--fg); }
 .schedule { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 .section-top { margin-bottom: 7px; align-items: baseline; flex-wrap: wrap; gap: 3px 10px; }
@@ -214,9 +207,9 @@ a { color: var(--accent); }
       <p id="explain" class="muted"></p>
       <small id="arrival" class="hidden"></small>
       <div class="chart">
-        <div id="timeline" class="chart-track" role="img" aria-disabled="true" aria-label="Estimated gate closures for the next 30 minutes. Numbers on coloured bars indicate trains per estimated closure. Outlined bars count trains with overlapping estimates, not one closure. See times below. Dashed marks show last estimates for trains without confirmed timing. Overlapping estimates don’t predict reopening between trains. Blank areas do not indicate the barrier is open."></div>
+        <div id="timeline" class="chart-track" role="img" aria-disabled="true" aria-label="Estimated gate closures for the next 30 minutes. Numbers on coloured bars indicate trains per estimated closure. Outlined bars count trains with overlapping estimates, not one closure. See times below. Overlapping estimates don’t predict reopening between trains. Blank areas do not indicate the barrier is open."></div>
         <div class="chart-ticks" aria-hidden="true"><span>Now</span><span>+10 min</span><span>+20 min</span><span>+30 min</span></div>
-        <div class="chart-key"><span><i class="chart-swatch" aria-hidden="true"></i>1 train</span><span><i class="chart-swatch pair" aria-hidden="true"></i>2 trains</span><span id="chart-triple-key" class="hidden"><i class="chart-swatch triple" aria-hidden="true"></i>3 trains</span><span id="chart-overlap-key" class="hidden"><i class="chart-swatch overlap" aria-hidden="true"></i>Overlapping estimates</span><span id="chart-unconfirmed-key" class="hidden"><i class="chart-swatch unconfirmed" aria-hidden="true"></i>Unconfirmed train</span><span id="chart-arrival-key" class="hidden"><i class="chart-swatch arrival" aria-hidden="true"></i>Your arrival</span></div>
+        <div class="chart-key"><span><i class="chart-swatch" aria-hidden="true"></i>1 train</span><span><i class="chart-swatch pair" aria-hidden="true"></i>2 trains</span><span id="chart-triple-key" class="hidden"><i class="chart-swatch triple" aria-hidden="true"></i>3 trains</span><span id="chart-overlap-key" class="hidden"><i class="chart-swatch overlap" aria-hidden="true"></i>Overlapping estimates</span><span id="chart-arrival-key" class="hidden"><i class="chart-swatch arrival" aria-hidden="true"></i>Your arrival</span></div>
         <p id="chart-note" class="chart-note hidden"></p>
       </div>
       <section class="schedule" aria-labelledby="schedule-label">
@@ -234,7 +227,7 @@ a { color: var(--accent); }
     </details>
   </div>
   <footer class="footer">
-    <div class="footer-links"><span>v0.5.37</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
+    <div class="footer-links"><span>v0.5.38</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
   </footer>
 </main>
 <script>
@@ -304,8 +297,8 @@ function periodCount(p){
 }
 // Use the same periods as the list. An outlined group conveys overlapping
 // predictions, not a confirmed uninterrupted closure. Real gaps stay blank.
-function drawTimeline(periods,t,arrival,available,pending){
- const track=$('timeline'),stop=t+displayHorizon,represented=new Set();
+function drawTimeline(periods,t,arrival,available){
+ const track=$('timeline'),stop=t+displayHorizon;
  track.replaceChildren();
  track.setAttribute('aria-disabled',String(!available));
  const pc=seconds=>seconds/displayHorizon*100+'%';
@@ -314,7 +307,6 @@ function drawTimeline(periods,t,arrival,available,pending){
  if(available)for(const p of periods){
    const start=Math.max(t,p.start),end=Math.min(stop,p.end),duration=end-start;
    if(duration<=0)continue;
-   for(const id of p.ids)if(id)represented.add(id);
    const conflict=p.cycles>1,count=periodCount(p);
    const band=node('i',null,conflict?'chart-band overlap':'chart-band');
    if(!conflict&&count)band.dataset.trains=String(count);
@@ -334,20 +326,6 @@ function drawTimeline(periods,t,arrival,available,pending){
  }
  track.append(...labels);
  $('chart-overlap-key').classList.toggle('hidden',!overlap);
- let unconfirmed=false;
- if(available)for(const h of pending){
-   if(represented.has(h.id))continue;
-   const estimate=h.start>0&&h.end>=h.start?(h.start+h.end)/2:null;
-   if(estimate===null||estimate<t||estimate>=stop)continue;
-   const train=node('span',null,'chart-train');
-   train.style.left=pc(estimate-t);
-   train.setAttribute('aria-hidden','true');
-   const station=stationName[h.station];
-   train.title='Unconfirmed train · last estimate around '+fmt(estimate)+(station?' · last seen at '+station:'');
-   track.append(train);
-   unconfirmed=true;
- }
- $('chart-unconfirmed-key').classList.toggle('hidden',!unconfirmed);
  const mark=available&&arrival!==null&&arrival>=t&&arrival<stop;
  if(mark){
    const n=node('b',null,'chart-arrival');n.style.left=pc(arrival-t);track.append(n);
@@ -355,14 +333,11 @@ function drawTimeline(periods,t,arrival,available,pending){
  $('chart-arrival-key').classList.toggle('hidden',!mark);
  $('chart-triple-key').classList.toggle('hidden',!triple);
 }
-const stationName={CNLLY:'Connolly',TARA:'Tara Street',PERSE:'Pearse',GCDK:'Grand Canal Dock',LDWNE:'Lansdowne Road',SMONT:'Sandymount',SIDNY:'Sydney Parade',BTSTN:'Booterstown',BROCK:'Blackrock',SEAPT:'Seapoint',SHILL:'Salthill and Monkstown',DLERY:'Dún Laoghaire'};
 function render(){
  const t=now(),v=travel(),a=v?t+v.minutes*60:null;
  const fresh=!!(snap&&(snap.mode==='demo'||(['live','degraded'].includes(snap.mode)&&t-snap.fetched<120)));
  const conflicts=new Set(snap?.crossingConflicts?.[pref.crossing]||[]);
  const limited=conflicts.size>0;
- const hints=new Map((snap?.timingPending?.[pref.crossing]||[]).map(h=>[h.id,h]));
- const pending=[...conflicts].map(id=>hints.get(id)||{id});
  const cached=!!recentForecast(snap,t)&&(snap.mode==='cached'||refreshFailed&&!fresh);
  const provisional=cached||(snap?.mode==='partial'&&t-snap.fetched<120);
  const reconnecting=refreshFailed&&(fresh||provisional);
@@ -371,7 +346,7 @@ function render(){
  const p=periods(nominal);
  const visible=periods(nominal.filter(x=>x.start<t+displayHorizon));
  const available=fresh||provisional;
- drawTimeline(visible,t,fresh?a:null,available,pending);
+ drawTimeline(visible,t,fresh?a:null,available);
  const hasEstimates=(fresh||provisional)&&visible.length>0;
  const incomplete=hasEstimates&&provisional&&!cached&&!limited;
  const chartNote=$('chart-note');

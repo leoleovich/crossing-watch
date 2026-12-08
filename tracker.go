@@ -71,6 +71,7 @@ type TrackedTrain struct {
 	DetailStatus                                              FeedStatus
 }
 type TrackerStats struct {
+	CarriedProjections           int             `json:"carriedProjections,omitempty"`
 	Tracked                      int             `json:"tracked"`
 	Held                         int             `json:"held"`
 	Stale                        int             `json:"stale"`

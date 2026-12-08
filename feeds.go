@@ -246,6 +246,7 @@ func (s *Store) poll(ctx context.Context) {
 	now = time.Now().Unix()
 	t.Stats.MovementRequests = len(candidates)
 	pred, stats := t.predictions(now)
+	stats.CarriedProjections = s.carryProjections(pred, t, now, len(good) != 0)
 	if len(good) != 0 {
 		stats.FollowCrossingAdjusted = t.constrainCrossingOrder(pred, now)
 		stats.ApproachCandidateAdjustments, stats.ApproachCandidateValidation =
