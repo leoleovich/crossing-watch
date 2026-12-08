@@ -71,23 +71,22 @@ const windowAt = (start, end, riskEnd) => ({
 test('an expired closure estimate does not show a delay row while its timing risk remains', () => {
   const v = render([windowAt(-180, -10, 30)], base);
   assert.equal(v.rows.length, 0);
-  assert.equal(v.headline, 'Timing uncertain');
+  assert.equal(v.headline, 'No delay time to show');
 });
 test('an arrival exactly at the nominal end is not a nominal wait', () => {
   const v = render([windowAt(-135, 60, 120)], base, {minutes:1});
-  assert.equal(v.headline, 'Timing uncertain');
+  assert.equal(v.headline, 'Delay possible at your arrival');
 });
-test('a modeled reopening has one plain-language break label', () => {
+test('a modeled reopening stays visible as a chart gap without extra text', () => {
   const second={...windowAt(215,430,490),estimatedBreakBefore:20};
   const v=render([windowAt(0,195,255),second],base);
   assert.equal(v.rows.length,2);
-  assert.match(v.listed,/Estimated 20-second break before this delay/);
+  assert.doesNotMatch(v.listed,/20-second break/);
   assert.equal(v.headline,'Delay expected now');
   assert.match(v.detail,/Estimated until/);
   const seconds = p=>Math.round(Number.parseFloat(p)*18);
   assert.deepEqual(v.bands.map(n=>[seconds(n.style.left),seconds(n.style.width)]),[[0,195],[215,215]]);
   assert.ok(v.bands.every(n=>n.className==='chart-band'));
-  assert.equal(v.elements.get('chart-note').classList.contains('hidden'),true);
 });
 test('an active estimated break is not advertised as open', () => {
   const second={...windowAt(215,430,490),estimatedBreakBefore:20};
@@ -96,18 +95,17 @@ test('an active estimated break is not advertised as open', () => {
   assert.doesNotMatch(v.detail,/gates open|safe/i);
   const trip=render([windowAt(0,195,255),second],base+140,{minutes:1});
   assert.equal(trip.headline,'Short break estimated');
-  assert.match(trip.detail,/Timing may change/);
+  assert.equal(trip.detail,'');
 });
 test('conflicting times show no combined end, wait countdown, or unearned break', () => {
   const v=render([windowAt(0,195,255),windowAt(160,420,480),windowAt(405,643,703)],base,{minutes:1});
   assert.equal(v.rows.length,1);
   assert.equal(v.headline,'Delay possible at your arrival');
   assert.equal(v.detail,'');
-  assert.equal(v.elements.get('chart-note').classList.contains('hidden'),true);
   assert.doesNotMatch(v.listed,/uncertain|reopening/i);
   assert.doesNotMatch(v.listed,/ – |second break/);
   assert.equal(v.bands.filter(n=>n.className==='chart-band overlap').length,1);
-  assert.match(v.bands.find(n=>n.className==='chart-band overlap').title,/reopening between trains isn’t estimated/);
+  assert.equal(v.bands.find(n=>n.className==='chart-band overlap').title,undefined);
 
 });
 test('separate cycles show just the number of trains expected', () => {
@@ -159,17 +157,14 @@ test('limited coverage still shows the schedule and does not give confident trip
   const partial = render([windowAt(-135, 60, 120)], base, {mode:'partial'});
   assert.equal(partial.headline, 'Delay possible now');
   assert.equal(partial.rows.length,1);
-  assert.match(partial.elements.get('chart-note').textContent, /Feed coverage is limited/);
   assert.doesNotMatch(partial.listed,/missing|uncertain/);
   const unresolved = render([windowAt(-135, 60, 120)], base, {conflicts:['uncertain'], minutes:0});
-  assert.equal(unresolved.headline, 'Arrival timing uncertain');
-  assert.equal(unresolved.elements.get('feed').textContent, 'Live train data');
+  assert.equal(unresolved.headline, 'No arrival estimate');
   assert.equal(unresolved.rows.length,1);
   assert.doesNotMatch(unresolved.listed,/missing|uncertain/);
   const limitedEmpty=render([],base,{conflicts:['uncertain']});
-  assert.equal(limitedEmpty.headline,'Timing uncertain');
-  assert.match(limitedEmpty.listed,/No reliable estimate/);
-  assert.equal(limitedEmpty.elements.get('chart-note').classList.contains('hidden'),true);
+  assert.equal(limitedEmpty.headline,'No forecast available');
+  assert.equal(limitedEmpty.rows.length,0);
 });
 test('multiple unresolved cycles do not add a separate banner', () => {
   const v=render([windowAt(60,240,300),windowAt(210,390,450),windowAt(600,780,840),windowAt(740,920,980)],base,
@@ -177,7 +172,6 @@ test('multiple unresolved cycles do not add a separate banner', () => {
   assert.equal(v.rows.length,2);
   assert.match(v.listed,/Around/);
   assert.doesNotMatch(v.listed,/uncertain|missing|reopening/i);
-  assert.equal(v.elements.get('chart-note').classList.contains('hidden'),true);
 });
 test('the schedule stays in the crossing card at all widths, above optional arrival settings', () => {
   const card=html.split('<section class="panel forecast"')[1].split('<details class="panel journey"')[0];
@@ -294,21 +288,18 @@ test('a failed refresh keeps a fresh plot and the original timestamp, then expir
   const {ctx,clock,elements}=view;
   clock.now+=30;
   await vm.runInContext('refresh()',ctx);
-  assert.equal(elements.get('feed').textContent,'Reconnecting…');
   assert.equal(elements.get('updated').textContent,'Updated 30s ago');
   assert.equal(elements.get('timeline').children.filter(n=>n.tag==='i').length,1);
   assert.match(elements.get('headline').textContent,/Next estimated delay/);
 
   clock.now=base+120;
   vm.runInContext('render()',ctx);
-  assert.equal(elements.get('feed').textContent,'Last forecast');
-  assert.equal(elements.get('updated').textContent,'Updated 120s ago');
+  assert.equal(elements.get('updated').textContent,'Last update · 120s ago');
   assert.equal(elements.get('timeline').children.filter(n=>n.tag==='i').length,1);
-  assert.equal(elements.get('headline').textContent,'Showing the last forecast');
+  assert.match(elements.get('headline').textContent,/Next estimated delay/);
   clock.now=base+300;
   vm.runInContext('render()',ctx);
-  assert.equal(elements.get('feed').textContent,'Train data unavailable');
-  assert.equal(elements.get('headline').textContent,'No reliable forecast');
+  assert.equal(elements.get('headline').textContent,'No forecast available');
   assert.equal(elements.get('timeline').children.filter(n=>n.tag==='i').length,0);
 });
 test('failed startup is unavailable, and a successful refresh clears the warning', async () => {
@@ -318,10 +309,8 @@ test('failed startup is unavailable, and a successful refresh clears the warning
     return {ok:true,json:async()=>payload};
   }});
   await vm.runInContext('refresh()',ctx);
-  assert.equal(elements.get('feed').textContent,'Train data unavailable');
   payload={mode:'live',fetched:base,windows:{serpentine:[windowAt(180,360,400)]}};
   await vm.runInContext('refresh()',ctx);
-  assert.equal(elements.get('feed').textContent,'Live train data');
   assert.equal(elements.get('timeline').children.filter(n=>n.tag==='i').length,1);
 });
 test('an upstream outage retains the earlier forecast without refreshing its timestamp', async () => {
@@ -331,11 +320,9 @@ test('an upstream outage retains the earlier forecast without refreshing its tim
     return {ok:true,json:async()=>({mode:'unavailable',fetched:base,windows:{}})};
   }});
   await vm.runInContext('refresh()',ctx);
-  assert.equal(elements.get('feed').textContent,'Reconnecting…');
   outage=true;
   await vm.runInContext('refresh()',ctx);
-  assert.equal(elements.get('feed').textContent,'Last forecast');
-  assert.equal(elements.get('updated').textContent,'Updated 0s ago');
+  assert.equal(elements.get('updated').textContent,'Last update · 0s ago');
   assert.equal(elements.get('timeline').children.filter(n=>n.tag==='i').length,1);
 });
 test('a modeled three-train cycle shows three trains and its own graph color', () => {
@@ -347,8 +334,6 @@ test('a modeled three-train cycle shows three trains and its own graph color', (
   assert.match(v.listed,/3 trains/);
   assert.equal(v.counts[0].textContent,'3');
   assert.equal(v.bands[0].dataset.trains,'3');
-  assert.equal(v.elements.get('chart-triple-key').classList.contains('hidden'),false);
-  assert.equal(render([windowAt(0,195,255)],base).elements.get('chart-triple-key').classList.contains('hidden'),true);
 });
 test('the footer omits display mode and diagnostic links but keeps a forecast disclaimer', () => {
   const footer = html.match(/<footer[\s\S]*?<\/footer>/)[0];
@@ -378,18 +363,18 @@ test('overlapping slots may identify distinct trains without promising one conti
 
 test('outage fallback shows the last forecast without promising a live wait', () => {
   const v=render([windowAt(0,195,255),windowAt(350,560,620)],base,{mode:'cached',minutes:1});
-  assert.equal(v.headline,'Showing the last forecast');
-  assert.equal(v.elements.get('feed').textContent,'Last forecast');
+  assert.equal(v.headline,'No arrival estimate');
+  assert.equal(v.elements.get('updated').textContent,'Last update · 0s ago');
   assert.equal(v.rows.length,2);
   assert.doesNotMatch(v.headline,/wait|no delay/i);
   v.clock.now=base+234;
   vm.runInContext('render()',v.ctx);
   assert.equal(v.elements.get('windows').children.length,1);
-  assert.equal(v.elements.get('updated').textContent,'Updated 234s ago');
+  assert.equal(v.elements.get('updated').textContent,'Last update · 234s ago');
   v.clock.now=base+300;
   vm.runInContext('render()',v.ctx);
   assert.equal(v.elements.get('windows').children.length,0);
-  assert.equal(v.elements.get('headline').textContent,'No reliable forecast');
+  assert.equal(v.elements.get('headline').textContent,'No forecast available');
 });
 
 test('forecast failures schedule short, bounded foreground retries', () => {
@@ -416,8 +401,6 @@ test('the Serpentine edge shows a single outlined cluster with the same count as
   assert.equal(v.bands[1].dataset.trains,undefined);
   assert.deepEqual(v.counts.map(n=>n.textContent),['1','3']);
   assert.equal(Math.round(parseFloat(v.bands[1].style.width)*18),145);
-  assert.equal(v.elements.get('chart-overlap-key').classList.contains('hidden'),false);
-  assert.equal(v.elements.get('chart-triple-key').classList.contains('hidden'),true);
 });
 
 test('a same-train near-now revision does not imply the delay has gone away', async () => {
@@ -439,4 +422,11 @@ test('a different train or a credible break does not inherit the previous delay'
   assert.equal(vm.runInContext("revisedDelayStillPossible(old,[different],'serpentine',fetched)",v.ctx),false);
   assert.equal(vm.runInContext("revisedDelayStillPossible(old,[breaking],'serpentine',fetched)",v.ctx),false);
   assert.equal(vm.runInContext("revisedDelayStillPossible(stale,[breaking],'serpentine',fetched)",v.ctx),false);
+});
+
+test('forecast card has times, counts and one update line, without status badges or legends', () => {
+  const part=html.split('<section class="panel forecast"')[1].split('<details')[0];
+  assert.doesNotMatch(part,/id="feed"|chart-note|Reopening unclear|Unconfirmed train|Overlapping estimates|Limited train data/);
+  assert.match(part,/id="updated"/);
+  assert.match(part,/not live barrier status/);
 });
