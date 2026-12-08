@@ -386,6 +386,7 @@ type Plan struct {
 	Adjusted          bool
 	Unresolved        bool
 	InferredDeparture bool
+	ReportedDeparture string
 	Uncertainty       int64
 	OrderKnown        bool
 }
@@ -479,12 +480,23 @@ func (t *Tracker) plan(x *TrackedTrain, now int64) *Plan {
 						run = d
 					}
 				}
-				if !next.ActualA && next.PublishedA && run > 0 && next.BaseA-run >= now &&
-					next.BaseA-run >= f.A && next.BaseA-run >= f.D {
-					f.D = next.BaseA - run
-					p.InferredDeparture = true
-					p.Adjusted = true
-					p.Unresolved = false
+				if !next.ActualA && next.PublishedA && run > 0 {
+					depart := next.BaseA - run
+					report := latestBoardProgress(x, now)
+					// Matching station boards can say the train left before
+					// movement detail reflects it. Anchor to the published
+					// next stop and a plausible run, never to the poll clock.
+					reported := report.station == f.Code && report.departed && now-report.at <= 90 &&
+						depart <= report.at && next.BaseA > now
+					if depart >= f.A && ((depart >= now && depart >= f.D) || reported) {
+						f.D = depart
+						p.InferredDeparture = true
+						if reported && depart < now {
+							p.ReportedDeparture = f.Code
+						}
+						p.Adjusted = true
+						p.Unresolved = false
+					}
 				}
 			}
 			if p.Unresolved {
@@ -645,10 +657,17 @@ func boardReportedLocation(location string) (string, bool) {
 // same service even when fetched now. Prefer a recent, corroborated source
 // cohort, never the fetch timestamp. This can rule out a future passage but
 // cannot supply an actual passage time or barrier state.
-func corroboratedBoardStation(x *TrackedTrain, now int64) (string, bool) {
+type boardProgress struct {
+	station  string
+	at       int64
+	departed bool
+}
+
+func latestBoardProgress(x *TrackedTrain, now int64) boardProgress {
 	type locationReport struct {
-		at  int64
-		loc string
+		at       int64
+		loc      string
+		departed bool
 	}
 	var reports []locationReport
 	var newest int64
@@ -668,23 +687,34 @@ func corroboratedBoardStation(x *TrackedTrain, now int64) (string, bool) {
 		if !recognized {
 			continue
 		}
-		reports = append(reports, locationReport{at, loc})
+		reports = append(reports, locationReport{at, loc, strings.HasPrefix(strings.ToLower(strings.TrimSpace(b.LastLocation)), "departed ")})
 		newest = max(newest, at)
 	}
-	station, matched := "", 0
+	station, matched, departed := "", 0, 0
 	for _, r := range reports {
 		if newest-r.at > 10 {
 			continue
 		}
 		if r.loc == "" || (station != "" && station != r.loc) {
-			return "", false
+			return boardProgress{}
 		}
 		station = r.loc
 		if r.at >= x.LastEvent {
 			matched++
+			if r.departed {
+				departed++
+			}
 		}
 	}
-	return station, matched >= 2
+	if matched < 2 {
+		return boardProgress{}
+	}
+	return boardProgress{station, newest, departed == matched}
+}
+
+func corroboratedBoardStation(x *TrackedTrain, now int64) (string, bool) {
+	report := latestBoardProgress(x, now)
+	return report.station, report.station != ""
 }
 
 func beyondCrossing(dir string, km float64, c Crossing) bool {
@@ -945,7 +975,10 @@ func (t *Tracker) predictions(now int64) (map[string][]Train, TrackerStats) {
 						}
 						break
 					}
-					if p.Unresolved && !passed {
+					// The board-anchored estimate applies to the immediate leg
+					// only; later departures still need their own evidence.
+					unresolved := p.Unresolved || p.ReportedDeparture != "" && a.Code != p.ReportedDeparture
+					if unresolved && !passed {
 						t.CrossingConflicts[c.ID] = append(t.CrossingConflicts[c.ID], x.ID)
 						if tr, ok := boardOnlyCrossing(x, c, now, true); ok {
 							out[c.ID] = append(out[c.ID], tr)
@@ -999,6 +1032,12 @@ func (t *Tracker) predictions(now int64) (map[string][]Train, TrackerStats) {
 				}
 				if p.InferredDeparture {
 					basis = "Departure unobserved · next-station forecast"
+				}
+				if p.ReportedDeparture != "" {
+					basis = "Departure reported by station boards · estimated passage"
+					// Keep the chart marker provisional until movement data
+					// supplies the actual departure; this is still a projection.
+					t.CrossingConflicts[c.ID] = append(t.CrossingConflicts[c.ID], x.ID)
 				}
 				if movingEstimate {
 					basis = "Learned run after observed departure"
