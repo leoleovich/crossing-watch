@@ -611,22 +611,15 @@ func positionConflict(x *TrackedTrain, c Crossing, now int64) bool {
 // Require the fresh nonempty board reports to agree. Use it to reject a
 // future passage contradicted by reported progress, never as a passage time.
 func reportedBoardStation(x *TrackedTrain, now int64) (string, bool) {
-	aliases := map[string]string{"dublinconnolly": "CNLLY", "connolly": "CNLLY", "tarastreet": "TARA", "dublinpearse": "PERSE", "pearse": "PERSE", "grandcanaldock": "GCDK", "lansdowneroad": "LDWNE", "sandymount": "SMONT", "sydneyparade": "SIDNY", "booterstown": "BTSTN", "blackrock": "BROCK", "seapoint": "SEAPT", "salthillandmonkstown": "SHILL", "salthill": "SHILL", "dunlaoghaire": "DLERY", "dnlaoghaire": "DLERY"}
 	station := ""
 	for k, b := range x.Board {
 		if now-x.BoardSeen[k] > boardFresh {
 			continue
 		}
-		loc := strings.ToLower(strings.TrimSpace(b.LastLocation))
-		var name string
-		if strings.HasPrefix(loc, "arrived ") {
-			name = strings.TrimPrefix(loc, "arrived ")
-		} else if strings.HasPrefix(loc, "departed ") {
-			name = strings.TrimPrefix(loc, "departed ")
-		} else {
+		code, recognized := boardReportedLocation(b.LastLocation)
+		if !recognized {
 			continue
 		}
-		code := aliases[norm(name)]
 		if code == "" {
 			return "", false
 		}
@@ -637,6 +630,63 @@ func reportedBoardStation(x *TrackedTrain, now int64) (string, bool) {
 	}
 	return station, station != ""
 }
+func boardReportedLocation(location string) (string, bool) {
+	aliases := map[string]string{"dublinconnolly": "CNLLY", "connolly": "CNLLY", "tarastreet": "TARA", "dublinpearse": "PERSE", "pearse": "PERSE", "grandcanaldock": "GCDK", "lansdowneroad": "LDWNE", "sandymount": "SMONT", "sydneyparade": "SIDNY", "booterstown": "BTSTN", "blackrock": "BROCK", "seapoint": "SEAPT", "salthillandmonkstown": "SHILL", "salthill": "SHILL", "dunlaoghaire": "DLERY", "dnlaoghaire": "DLERY"}
+	loc := strings.ToLower(strings.TrimSpace(location))
+	for _, prefix := range []string{"arrived ", "departed "} {
+		if strings.HasPrefix(loc, prefix) {
+			return aliases[norm(strings.TrimPrefix(loc, prefix))], true
+		}
+	}
+	return "", false
+}
+
+// A past station board can keep returning an old LastLocation for the
+// same service even when fetched now. Prefer a recent, corroborated source
+// cohort, never the fetch timestamp. This can rule out a future passage but
+// cannot supply an actual passage time or barrier state.
+func corroboratedBoardStation(x *TrackedTrain, now int64) (string, bool) {
+	type locationReport struct {
+		at  int64
+		loc string
+	}
+	var reports []locationReport
+	var newest int64
+	for k, b := range x.Board {
+		if now-x.BoardSeen[k] > boardFresh {
+			continue
+		}
+		ts := boardSourceTime(b.ServerTime)
+		if ts.IsZero() {
+			continue
+		}
+		at := ts.Unix()
+		if now-at > boardFresh || at > now+5 {
+			continue
+		}
+		loc, recognized := boardReportedLocation(b.LastLocation)
+		if !recognized {
+			continue
+		}
+		reports = append(reports, locationReport{at, loc})
+		newest = max(newest, at)
+	}
+	station, matched := "", 0
+	for _, r := range reports {
+		if newest-r.at > 10 {
+			continue
+		}
+		if r.loc == "" || (station != "" && station != r.loc) {
+			return "", false
+		}
+		station = r.loc
+		if r.at >= x.LastEvent {
+			matched++
+		}
+	}
+	return station, matched >= 2
+}
+
 func beyondCrossing(dir string, km float64, c Crossing) bool {
 	return (dir == "S" && km > c.Km) || (dir == "N" && km < c.Km)
 }
@@ -814,8 +864,14 @@ func (t *Tracker) predictions(now int64) (map[string][]Train, TrackerStats) {
 	staleConflict := map[string]bool{}
 	for _, c := range crossings {
 		out[c.ID] = []Train{}
-		for _, x := range t.Trains {
-			if x.State == "stale" && staleAffects(x, c) {
+	}
+	for _, x := range t.Trains {
+		if x.State != "stale" {
+			continue
+		}
+		reported, ok := corroboratedBoardStation(x, now)
+		for _, c := range crossings {
+			if staleAffects(x, c) && !(ok && beyondCrossing(x.Direction, stations[reported], c)) {
 				staleConflict[c.ID] = true
 				t.CrossingConflicts[c.ID] = append(t.CrossingConflicts[c.ID], x.ID)
 			}
@@ -838,7 +894,9 @@ func (t *Tracker) predictions(now int64) (map[string][]Train, TrackerStats) {
 			}
 		}
 		reported, reportedOK := reportedBoardStation(x, now)
+		recentStation, recentOK := corroboratedBoardStation(x, now)
 		for _, c := range crossings {
+			downstream := recentOK && beyondCrossing(x.Direction, stations[recentStation], c)
 			bracket := false
 			for i := 1; i < len(p.Stops); i++ {
 				ka, kb := stations[p.Stops[i-1].Code], stations[p.Stops[i].Code]
@@ -847,12 +905,12 @@ func (t *Tracker) predictions(now int64) (map[string][]Train, TrackerStats) {
 					break
 				}
 			}
-			if !bracket && x.needsDetails(now) && staleAffects(x, c) && !(reportedOK && beyondCrossing(x.Direction, stations[reported], c)) {
+			if !bracket && x.needsDetails(now) && staleAffects(x, c) && !downstream && !(reportedOK && beyondCrossing(x.Direction, stations[reported], c)) {
 				t.CrossingConflicts[c.ID] = append(t.CrossingConflicts[c.ID], x.ID)
 				continue
 			}
 			passed := x.PositionKnown && ((x.Direction == "S" && x.Position > c.Km) || (x.Direction == "N" && x.Position < c.Km))
-			if positionConflict(x, c, now) {
+			if !downstream && positionConflict(x, c, now) {
 				relevant := false
 				for i := 1; i < len(p.Stops); i++ {
 					ka, kb := stations[p.Stops[i-1].Code], stations[p.Stops[i].Code]
@@ -878,6 +936,9 @@ func (t *Tracker) predictions(now int64) (map[string][]Train, TrackerStats) {
 				// A stale predicted passage is not a confirmed event. Keep a
 				// completed recent passage from actual movements, if available.
 				if !(a.ActualD && b.ActualA) {
+					if downstream {
+						break
+					}
 					if reportedOK && beyondCrossing(x.Direction, stations[reported], c) {
 						if x.PositionKnown && !passed {
 							t.CrossingConflicts[c.ID] = append(t.CrossingConflicts[c.ID], x.ID)

@@ -242,7 +242,7 @@ a { color: var(--accent); }
     </details>
   </div>
   <footer class="footer">
-    <div class="footer-links"><span>v0.5.25</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
+    <div class="footer-links"><span>v0.5.26</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
   </footer>
 </main>
 <script>
@@ -381,7 +381,7 @@ function render(){
  const station=conflicts.size===1?stationName[pending[0].station]:'';
  const awaiting=pending.some(h=>!h.start||!h.end||(h.start+h.end)/2<=t);
  $('pending-row').classList.toggle('hidden',!pendingVisible);
- $('pending-text').textContent=pendingVisible?(conflicts.size===1?(awaiting?'1 train awaiting update':'1 train timing pending'):`${conflicts.size} trains timing pending`)+(station?' · last seen at '+station:''):'';
+ $('pending-text').textContent=pendingVisible?(conflicts.size===1?(awaiting?'1 train awaiting update':'1 train timing pending'):`Timing updates pending`)+(station?' · last seen at '+station:''):'';
  const hasEstimates=(fresh||provisional)&&visible.length>0;
  const incomplete=hasEstimates&&provisional&&!limited;
  const unsettled=hasEstimates&&visible.some(x=>x.cycles>1);

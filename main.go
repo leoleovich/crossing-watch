@@ -134,6 +134,15 @@ func clock(s string, ref time.Time) int64 {
 	}
 	return best.Unix()
 }
+func boardSourceTime(value string) time.Time {
+	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05.999999999", "2006-01-02T15:04:05", "2006-01-02 15:04:05"} {
+		if t, err := time.ParseInLocation(layout, value, dublin); err == nil {
+			return t
+		}
+	}
+	return time.Time{}
+}
+
 func parseBoard(data []byte, code string, now time.Time) ([]Row, error) {
 	var b Board
 	if e := xml.Unmarshal(data, &b); e != nil {
@@ -142,15 +151,8 @@ func parseBoard(data []byte, code string, now time.Time) ([]Row, error) {
 	out := []Row{}
 	var newest time.Time
 	for _, r := range b.Rows {
-		if r.ServerTime != "" {
-			for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05.999999999", "2006-01-02T15:04:05", "2006-01-02 15:04:05"} {
-				if t, e := time.ParseInLocation(layout, r.ServerTime, dublin); e == nil {
-					if t.After(newest) {
-						newest = t
-					}
-					break
-				}
-			}
+		if t := boardSourceTime(r.ServerTime); t.After(newest) {
+			newest = t
 		}
 		if r.Code == "" || strings.Contains(strings.ToLower(r.Status), "cancel") {
 			continue

@@ -372,3 +372,11 @@ test('a pending train without a usable ETA stays at the Now edge without asserti
   assert.match(v.elements.get('pending-text').textContent,/last seen at Sandymount/);
   assert.notEqual(v.headline,'No delay estimated');
 });
+
+test('multiple pending markers remain distinct from the train count per closure', () => {
+  const hints=[{id:'one',start:base+90,end:base+210},{id:'two',start:base+210,end:base+330},{id:'three',start:base+360,end:base+480}];
+  const v=render([windowAt(600,150,45)],base,{conflicts:hints.map(h=>h.id),timingPending:hints});
+  assert.equal(v.elements.get('timeline').children.filter(n=>n.className==='chart-train').length,3);
+  assert.equal(v.elements.get('pending-text').textContent,'Timing updates pending');
+  assert.match(v.listed,/1 train/);
+});
