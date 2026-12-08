@@ -27,7 +27,7 @@ function element(tag = '') {
     remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); }
   };
 }
-function render(windows, now, { minutes, mode = 'live', click, select, saved, windowsByCrossing, conflicts, timingPending, page = 'http://localhost/', browser = {}, fetchImpl } = {}) {
+function render(windows, now, { minutes, mode = 'live', click, select, saved, windowsByCrossing, conflicts, timingPending, page = 'http://localhost/', browser = {}, fetchImpl, plotWidth } = {}) {
   const elements = new Map();
   const buttons = [...html.matchAll(/<button[^>]*data-(mode|origin)="([^"]+)"/g)]
     .map(([, key, value]) => {const el=element('button'); el.dataset[key]=value; return el;});
@@ -36,6 +36,7 @@ function render(windows, now, { minutes, mode = 'live', click, select, saved, wi
     createElement: element,
     getElementById(id) { if(!elements.has(id)) elements.set(id, element()); return elements.get(id); }
   };
+  if(plotWidth)document.getElementById('timeline').clientWidth=plotWidth;
   const storage = new Map(saved ? [['crossingwatch.v4',JSON.stringify(saved)]] : []);
   const clock={now};
   const ctx = vm.createContext({
@@ -484,4 +485,28 @@ test('stable train IDs keep the same bar when an actual forecast revision change
   assert.ok(v.elements.get('timeline').children.includes(label));
   assert.equal(Math.round(parseFloat(band.style.left)*18),95);
   assert.equal(v.elements.get('updated').textContent,'Updated 0s ago');
+});
+
+test('ten and twenty minute labels align to the plot rather than flex text widths', () => {
+  assert.match(html,/\.chart-ticks span:first-child \{ left: 0; \}/);
+  assert.match(html,/\.chart-ticks span:nth-child\(2\) \{ left: calc\(100% \/ 3\); transform: translateX\(-50%\); \}/);
+  assert.match(html,/\.chart-ticks span:nth-child\(3\) \{ left: calc\(200% \/ 3\); transform: translateX\(-50%\); \}/);
+  assert.match(html,/\.chart-ticks span:last-child \{ right: 0; \}/);
+});
+test('narrow phone, typical phone and desktop keep the same 30-minute scale as the clock advances', () => {
+  for(const plotWidth of [272,324,622]){
+    const v=render([windowAt(600,690,720),windowAt(1200,1290,1320)],base,{plotWidth});
+    const px=x=>parseFloat(x)*plotWidth/100;
+    const close=(a,b)=>assert.ok(Math.abs(a-b)<0.00001,`${a} != ${b}`);
+    const starts=v.bands.map(n=>px(n.style.left));
+    close(starts[0],plotWidth/3);
+    close(starts[1],2*plotWidth/3);
+    v.clock.now+=30;
+    vm.runInContext('render()',v.ctx);
+    for(const [i,n] of v.bands.entries()){
+      close(starts[i]-px(n.style.left),plotWidth/60);
+      close(px(n.style.width),plotWidth/20);
+    }
+    assert.equal(v.elements.get('updated').textContent,'Updated 30s ago');
+  }
 });

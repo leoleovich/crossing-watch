@@ -78,7 +78,13 @@ label, .group-label { display: block; margin-bottom: 7px; }
 }
 .chart-count.overlap { color: var(--fg); }
 .chart-ticks, .chart-key { display: flex; gap: 4px 10px; color: var(--sub); font-size: .7rem; }
-.chart-ticks { justify-content: space-between; margin-top: 3px; font-variant-numeric: tabular-nums; }
+/* The middle labels sit at the exact same fractions as the forecast scale. */
+.chart-ticks { display: block; position: relative; min-height: 1.5em; margin-top: 3px; font-variant-numeric: tabular-nums; }
+.chart-ticks span { position: absolute; white-space: nowrap; }
+.chart-ticks span:first-child { left: 0; }
+.chart-ticks span:nth-child(2) { left: calc(100% / 3); transform: translateX(-50%); }
+.chart-ticks span:nth-child(3) { left: calc(200% / 3); transform: translateX(-50%); }
+.chart-ticks span:last-child { right: 0; }
 .chart-key { flex-wrap: wrap; margin-top: 5px; }
 .chart-key span { display: inline-flex; align-items: center; gap: 4px; }
 .chart-swatch { width: 10px; height: 7px; border-radius: 1px; background: var(--delay-band); }
@@ -204,7 +210,7 @@ a { color: var(--accent); }
     </details>
   </div>
   <footer class="footer">
-    <div class="footer-links"><span>v0.5.44</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
+    <div class="footer-links"><span>v0.5.45</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
   </footer>
 </main>
 <script>
