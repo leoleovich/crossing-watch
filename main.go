@@ -99,17 +99,18 @@ type TimingHint struct {
 	Station string `json:"station,omitempty"`
 }
 type Snapshot struct {
-	Fetched           int64                   `json:"fetched"`
-	Mode              string                  `json:"mode"`
-	Boards            []string                `json:"boards"`
-	Errors            []string                `json:"errors"`
-	Crossings         []Crossing              `json:"crossings"`
-	Windows           map[string][]Window     `json:"windows"`
-	Stats             TrackerStats            `json:"tracker"`
-	Version           string                  `json:"version,omitempty"`
-	CrossingConflicts map[string][]string     `json:"crossingConflicts,omitempty"`
-	TimingPending     map[string][]TimingHint `json:"timingPending,omitempty"`
-	Reasons           []Reason                `json:"reasons,omitempty"`
+	RecentClosures    map[string]closureEstimate `json:"recentClosures,omitempty"`
+	Fetched           int64                      `json:"fetched"`
+	Mode              string                     `json:"mode"`
+	Boards            []string                   `json:"boards"`
+	Errors            []string                   `json:"errors"`
+	Crossings         []Crossing                 `json:"crossings"`
+	Windows           map[string][]Window        `json:"windows"`
+	Stats             TrackerStats               `json:"tracker"`
+	Version           string                     `json:"version,omitempty"`
+	CrossingConflicts map[string][]string        `json:"crossingConflicts,omitempty"`
+	TimingPending     map[string][]TimingHint    `json:"timingPending,omitempty"`
+	Reasons           []Reason                   `json:"reasons,omitempty"`
 }
 
 func clock(s string, ref time.Time) int64 {
@@ -277,6 +278,7 @@ func retryPollDelay(base time.Duration, failures int) time.Duration {
 }
 
 type Store struct {
+	reports       *closureReports
 	clock         func() int64 // optional clock for deterministic replay
 	mu            sync.RWMutex
 	snap          Snapshot
@@ -299,7 +301,7 @@ func (s *Store) nowSeconds() int64 {
 }
 
 func main() {
-	s := &Store{snap: Snapshot{Mode: "loading", Crossings: crossings}, tracker: NewTracker()}
+	s := &Store{reports: openClosureReports(os.Getenv("CW_REPORT_DIR")), snap: Snapshot{Mode: "loading", Crossings: crossings}, tracker: NewTracker()}
 	go func() {
 		failed := 0
 		for {
@@ -326,12 +328,16 @@ func main() {
 func (s *Store) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/debug", s.debugHandler)
+	mux.HandleFunc("/api/closure-report", func(w http.ResponseWriter, r *http.Request) { s.reports.submit(w, r, s.nowSeconds()) })
 	mux.HandleFunc("/api/forecast", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
+		n := s.nowSeconds()
 		s.mu.RLock()
-		defer s.mu.RUnlock()
-		json.NewEncoder(w).Encode(forecastForDisplay(s.snap, s.lastUsable, s.nowSeconds()))
+		v := forecastForDisplay(s.snap, s.lastUsable, n)
+		s.mu.RUnlock()
+		s.reports.forecast(&v, n)
+		json.NewEncoder(w).Encode(v)
 	})
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok\n")) })
 	mux.HandleFunc("/api/metrics", func(w http.ResponseWriter, r *http.Request) {

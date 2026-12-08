@@ -27,12 +27,10 @@ function element(tag = '') {
     remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); }
   };
 }
-function render(windows, now, { minutes, mode = 'live', click, select, saved, windowsByCrossing, conflicts, timingPending, page = 'http://localhost/', browser = {}, fetchImpl, plotWidth } = {}) {
+function render(windows, now, { minutes, mode = 'live', click, select, saved, windowsByCrossing, conflicts, timingPending, page = 'http://localhost/', browser = {}, fetchImpl, plotWidth, recent } = {}) {
   const elements = new Map();
-  const buttons = [...html.matchAll(/<button[^>]*data-(mode|origin)="([^"]+)"/g)]
-    .map(([, key, value]) => {const el=element('button'); el.dataset[key]=value; return el;});
   const document = {
-    querySelectorAll: selector => buttons.filter(b => b.dataset[selector.slice(6,-1)]),
+    querySelectorAll: () => [],
     createElement: element,
     getElementById(id) { if(!elements.has(id)) elements.set(id, element()); return elements.get(id); }
   };
@@ -40,24 +38,22 @@ function render(windows, now, { minutes, mode = 'live', click, select, saved, wi
   const storage = new Map(saved ? [['crossingwatch.v4',JSON.stringify(saved)]] : []);
   const clock={now};
   const ctx = vm.createContext({
-    localStorage: {getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},
+    localStorage: {getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},
     document, URL, URLSearchParams, location: new URL(page), navigator: browser,
     AbortController, setTimeout, clearTimeout, fetch: fetchImpl,
     Date: class extends Date { static now() { return clock.now*1000; } },
-    windows, minutes, mode, windowsByCrossing, conflicts, timingPending, fetched: now
+    windows, mode, windowsByCrossing, conflicts, timingPending, recent, fetched: now
   });
   vm.runInContext(methods + `
-    snap={mode, fetched, windows:windowsByCrossing??{serpentine:windows},crossingConflicts:{serpentine:conflicts},timingPending:{serpentine:timingPending}};
-    if (minutes !== undefined) {pref.mode='manual'; pref.minutes.serpentine=minutes;}
+    snap={mode, fetched, windows:windowsByCrossing??{serpentine:windows},crossingConflicts:{serpentine:conflicts},timingPending:{serpentine:timingPending},recentClosures:recent?{serpentine:recent}:undefined};
     selectUI();
   `, ctx);
   const picker=elements.get('crossing-select');
   const initial=picker.value;
   if(select){picker.value=select; picker.onchange({currentTarget:picker});}
-  if (click) buttons.find(b => b.dataset[click[0]]===click[1]).onclick();
   const text = n => [n.textContent, ...n.children.map(text)].join(' ');
   return {
-    buttons, elements, ctx, clock, initial, crossing: picker.value, saved: JSON.parse(storage.get('crossingwatch.v4')||'null'),
+    elements, ctx, clock, initial, crossing: picker.value, saved:{crossing:storage.get('crossingwatch.crossing')}, storage,
     rows: elements.get('windows').children.filter(n => n.className === 'window'),
     listed: text(elements.get('windows')),
     headline: elements.get('headline').textContent,
@@ -75,10 +71,7 @@ test('an expired closure estimate does not show a delay row while its timing ris
   assert.equal(v.rows.length, 0);
   assert.equal(v.headline, 'No delay time to show');
 });
-test('an arrival exactly at the nominal end is not a nominal wait', () => {
-  const v = render([windowAt(-135, 60, 120)], base, {minutes:1});
-  assert.equal(v.headline, 'Delay possible at your arrival');
-});
+
 test('a modeled reopening stays visible as a chart gap without extra text', () => {
   const second={...windowAt(215,430,490),estimatedBreakBefore:20};
   const v=render([windowAt(0,195,255),second],base);
@@ -95,14 +88,11 @@ test('an active estimated break is not advertised as open', () => {
   const v=render([windowAt(0,195,255),second],base+200);
   assert.equal(v.headline,'Short break estimated');
   assert.doesNotMatch(v.detail,/gates open|safe/i);
-  const trip=render([windowAt(0,195,255),second],base+140,{minutes:1});
-  assert.equal(trip.headline,'Short break estimated');
-  assert.equal(trip.detail,'');
 });
 test('conflicting times show no combined end, wait countdown, or unearned break', () => {
   const v=render([windowAt(0,195,255),windowAt(160,420,480),windowAt(405,643,703)],base,{minutes:1});
   assert.equal(v.rows.length,1);
-  assert.equal(v.headline,'Delay possible at your arrival');
+  assert.equal(v.headline,'Delay expected now');
   assert.equal(v.detail,'');
   assert.doesNotMatch(v.listed,/uncertain|reopening/i);
   assert.doesNotMatch(v.listed,/ – |second break/);
@@ -139,16 +129,11 @@ test('the graph clips to thirty minutes and does not plot unavailable data', () 
   const v=render([windowAt(-40,100,140),windowAt(1700,1900,2000)],base,{minutes:8});
   const seconds=p=>Math.round(Number.parseFloat(p)*18);
   assert.deepEqual(v.bands.map(n=>[seconds(n.style.left),seconds(n.style.width)]),[[0,100],[1700,100]]);
-  assert.equal(v.elements.get('chart-arrival-key').classList.contains('hidden'),false);
   const bad=render([windowAt(0,200,240)],base,{mode:'unavailable'});
   assert.equal(bad.bands.length,0);
   assert.equal(bad.elements.get('timeline').attributes['aria-disabled'],'true');
 });
-test('a single predicted cycle still gives an estimated wait', () => {
-  const v=render([windowAt(0,195,255)],base,{minutes:1});
-  assert.equal(v.headline,'Possible wait ~3 min');
-  assert.equal(v.rows.length,1);
-});
+
 test('no expired estimates or estimates beyond thirty minutes appear in the display', () => {
   const v = render([windowAt(-180, -10, 30),windowAt(1800,2000,2100)], base+30);
   const noEst = render([windowAt(-180,-10,30),windowAt(1900,2000,2100)],base+30);
@@ -161,7 +146,7 @@ test('limited coverage still shows the schedule and does not give confident trip
   assert.equal(partial.rows.length,1);
   assert.doesNotMatch(partial.listed,/missing|uncertain/);
   const unresolved = render([windowAt(-135, 60, 120)], base, {conflicts:['uncertain'], minutes:0});
-  assert.equal(unresolved.headline, 'No arrival estimate');
+  assert.equal(unresolved.headline, 'Delay possible now');
   assert.equal(unresolved.rows.length,1);
   assert.doesNotMatch(unresolved.listed,/missing|uncertain/);
   const limitedEmpty=render([],base,{conflicts:['uncertain']});
@@ -175,8 +160,8 @@ test('multiple unresolved cycles do not add a separate banner', () => {
   assert.match(v.listed,/Around/);
   assert.doesNotMatch(v.listed,/uncertain|missing|reopening/i);
 });
-test('the schedule stays in the crossing card at all widths, above optional arrival settings', () => {
-  const card=html.split('<section class="panel forecast"')[1].split('<details class="panel journey"')[0];
+test('the schedule stays in the crossing card at all widths', () => {
+  const card=html.split('<section class="panel forecast"')[1].split('<footer')[0];
   assert.match(card, /<\/select>[\s\S]*<section class="schedule"[\s\S]*id="windows"[\s\S]*<\/section>[\s\S]*id="refresh"[\s\S]*<\/section>/);
   assert.ok(card.indexOf('id="timeline"')<card.indexOf('id="windows"'));
   assert.doesNotMatch(html,/grid-template-areas/);
@@ -201,29 +186,15 @@ test('changing any crossing refreshes the forecast and saves the selection', () 
     assert.equal(v.rows.length,1);
   }
 });
-test('switching crossing recalls its own manual travel time', () => {
-  const v=render([],base,{select:'merrion',saved:{
-    crossing:'serpentine',mode:'manual',minutes:{serpentine:3,merrion:9}
-  }});
-  assert.equal(v.elements.get('minutes').value,9);
-  assert.match(v.elements.get('arrival').textContent,/ · 9 min$/);
-  assert.equal(v.saved.minutes.serpentine,3);
-});
-test('Manual mode shows travel time and hides the origin controls', () => {
-  const v=render([],base,{click:['mode','manual']});
-  assert.equal(v.elements.get('manualPanel').classList.contains('hidden'),false);
-  assert.equal(v.elements.get('originPanel').classList.contains('hidden'),true);
-});
+
+
 
 
 test('first visit shows a usable crossing estimate without a trip or location permission', () => {
   const v = render([windowAt(-20,60,120)],base);
   assert.equal(v.headline,'Delay expected now');
   assert.equal(v.rows.length,1);
-  assert.equal(v.elements.get('arrival').classList.contains('hidden'),true);
-  assert.match(html, /<details class="panel journey" id="journey">/);
-  assert.ok(html.indexOf('id="schedule-label"')<html.indexOf('id="journey"'));
-  assert.equal(v.elements.get('minutes').value,'');
+  assert.doesNotMatch(html,/Check my arrival|Clear preferences|navigator.geolocation|routing.openstreetmap.de/);
 });
 test('Share sends only the root HTTPS address, not query, fragment, or saved places', async () => {
   const sent=[];
@@ -365,7 +336,7 @@ test('overlapping slots may identify distinct trains without promising one conti
 
 test('outage fallback shows the last forecast without promising a live wait', () => {
   const v=render([windowAt(0,195,255),windowAt(350,560,620)],base,{mode:'cached',minutes:1});
-  assert.equal(v.headline,'No arrival estimate');
+  assert.equal(v.headline,'Delay possible now');
   assert.equal(v.elements.get('updated').textContent,'Last update · 0s ago');
   assert.equal(v.rows.length,2);
   assert.doesNotMatch(v.headline,/wait|no delay/i);
@@ -509,4 +480,46 @@ test('narrow phone, typical phone and desktop keep the same 30-minute scale as t
     }
     assert.equal(v.elements.get('updated').textContent,'Updated 30s ago');
   }
+});
+
+test('recent estimate expires at two minutes and stays out of current forecast bars', () => {
+ const recent={id:'test',start:base-180,end:base-30};
+ const v=render([windowAt(60,200,230)],base,{recent});
+ assert.equal(v.elements.get('recent').classList.contains('hidden'),false);
+ assert.equal(v.bands.length,1);
+ v.clock.now+=90;vm.runInContext('render()',v.ctx);
+ assert.equal(v.elements.get('recent').classList.contains('hidden'),true);
+});
+test('report stays editable across time ticks and submits only the two observed times and estimate ID',async () => {
+ const recent={id:'test',start:base-180,end:base-30};
+ const called=[];
+ const v=render([],base,{recent,fetchImpl:async (url,options)=>{
+   called.push([url,options.method,JSON.parse(options.body)]);
+   return {ok:true,json:async()=>({saved:true})};
+ }});
+ v.elements.get('report-open').onclick();
+ assert.equal(v.elements.get('report-form').classList.contains('hidden'),false);
+ assert.match(v.elements.get('report-close').value,/^\d{2}:\d{2}$/);
+ const old=v.elements.get('report-close').value;
+ v.clock.now+=2;vm.runInContext('render()',v.ctx);
+ assert.equal(v.elements.get('report-close').value,old);
+ await v.elements.get('report-form').onsubmit({preventDefault(){}});
+ assert.equal(called.length,1);assert.equal(called[0][0],'/api/closure-report');
+ assert.equal(called[0][1],'POST');assert.equal(called[0][2].id,'test');
+ assert.equal(called[0][2].closed,Math.floor(recent.start/60)*60);
+ assert.equal(called[0][2].opened,Math.floor(recent.end/60)*60);
+ assert.equal(v.elements.get('report-status').textContent,'Report saved.');
+});
+test('one migration preserves the crossing without copying old saved locations',()=>{
+ const v=render([],base,{select:'merrion',saved:{crossing:'sydney',points:{home:{lat:53,lon:-6}}}});
+ assert.equal(v.initial,'sydney');
+ assert.deepEqual(JSON.parse(v.storage.get('crossingwatch.v4')).points,{home:{lat:53,lon:-6}});
+ assert.equal(v.storage.get('crossingwatch.crossing'),'merrion');
+});
+test('observed Dublin minutes resolve around midnight and across the repeated hour',()=>{
+ const v=render([],base);
+ const ref=Date.parse('2026-12-09T00:01:30Z')/1000;
+ assert.equal(vm.runInContext(`observedMinute('23:59',${ref})`,v.ctx),Date.parse('2026-12-08T23:59:00Z')/1000);
+ const repeated=Date.parse('2026-10-25T01:03:00Z')/1000;
+ assert.equal(vm.runInContext(`observedMinute('01:02',${repeated})`,v.ctx),Date.parse('2026-10-25T01:02:00Z')/1000);
 });

@@ -5,11 +5,11 @@
 
 **[Open the live Crossing Watch app](https://crossingwatch.ie/)**
 
-A mobile-first journey planner estimating road delays at five South Dublin DART level crossings: Lansdowne Road, Serpentine Avenue, Sandymount Avenue, Sydney Parade Avenue, and Merrion Gates.
+A mobile-first forecast estimating road delays at five South Dublin DART level crossings: Lansdowne Road, Serpentine Avenue, Sandymount Avenue, Sydney Parade Avenue, and Merrion Gates.
 
 The app estimates delays from public Irish Rail passenger-train data. It does **not** observe barrier state, guarantee open gaps, or model vehicle queues. Always obey crossing signals and barriers. Check the forecast before leaving, not while driving.
 
-Choose a crossing to see the next 30 minutes without setting up a trip. A forecast does not show a reopening between train passages less than 60 seconds apart. A larger gap may fit an estimated reopening after accounting for barrier movement and minimum closure duration. These timings are forecast assumptions, not measured railway operating rules. Same-direction trains are evaluated separately; a positively identified non-stopping service closely followed by a DART can share a delay, including a rare three-train cycle with an opposing service. When fitting a gap would compress a forecast closure below the minimum modelled duration, the app leaves the estimates overlapping rather than claiming a reopening. **Check my arrival** is optional. **Share** sends only the app’s public address, never saved places or trip settings. A short missing update can use the train's previous forecast or a learned travel time after a confirmed departure.
+Choose a crossing to see the next 30 minutes without setting up a trip. A forecast does not show a reopening between train passages less than 60 seconds apart. A larger gap may fit an estimated reopening after accounting for barrier movement and minimum closure duration. These timings are forecast assumptions, not measured railway operating rules. Same-direction trains are evaluated separately; a positively identified non-stopping service closely followed by a DART can share a delay, including a rare three-train cycle with an opposing service. When fitting a gap would compress a forecast closure below the minimum modelled duration, the app leaves the estimates overlapping rather than claiming a reopening. **Share** sends only the app’s public address. A short missing update can use the train's previous forecast or a learned travel time after a confirmed departure.
 
 On a brief feed interruption, the live poll retries sooner and the app can show a last known forecast for up to five minutes from its original issue time. It is labelled **Last forecast**; expired estimates disappear and are not extended as if new train data had arrived.
 
@@ -33,7 +33,7 @@ Requirements: Go 1.23 or newer. Node.js 24 is used by the UI regression tests.
 go run .
 ```
 
-Open [localhost:8080](http://127.0.0.1:8080), or use [demo mode](http://127.0.0.1:8080/?demo=1) with sample data. The default bind address is loopback. For mobile geolocation and installation, serve the app over HTTPS. There is no database or account requirement.
+Open [localhost:8080](http://127.0.0.1:8080), or use [demo mode](http://127.0.0.1:8080/?demo=1) with sample data. The default bind address is loopback. For mobile installation, serve the app over HTTPS. There is no database or account requirement.
 
 ## Verify
 
@@ -94,8 +94,23 @@ sudo systemctl disable --now crossing-watch-auto-deploy.timer  # pause
 sudo systemctl enable --now crossing-watch-auto-deploy.timer   # resume
 ```
 
+## Closure reports
+
+When private reporting storage is configured, the most recent unambiguous estimate remains under the chart for two minutes. Observers can report the actual closing and reopening minutes. The form defaults to the estimated times and uses Dublin time. A report is an unverified observation for later comparison, not a live barrier reading, and cannot change forecasts.
+
+Configure an absolute, private, writable state directory with `CW_REPORT_DIR`. For example, on a dedicated Linux app service use this systemd drop-in:
+
+```ini
+[Service]
+StateDirectory=crossing-watch-reports
+StateDirectoryMode=0700
+Environment=CW_REPORT_DIR=/var/lib/crossing-watch-reports
+```
+
+The service writes daily JSON Lines files readable only by the service account and administrator. The application purges files more than 30 days old when saving a new report. Do not copy raw reports to public locations. Storage is not exposed by HTTP. If storage is not configured, reporting is disabled.
+
 ## Privacy
 
-Home and work coordinates are saved in the user's browser. Live location is optional. The optional routed estimate sends the origin and crossing coordinates to the routing provider only after confirmation; the local estimate needs no external routing call.
+The app now saves only the chosen crossing on the device. It does not use any former saved trip locations. A submitted report records the crossing, prediction times and observed times, not names, device location or IP addresses. Ordinary hosting access logs are separate from submitted reports.
 
-The source excludes server-specific configuration, credentials, and production captures. Keep any real diagnostics outside the checkout. Public diagnostic endpoints are intended for development; limit or block them at your reverse proxy if you do not want to expose feed internals to clients.
+The source excludes server-specific configuration, credentials, and production captures. Keep real diagnostics outside the checkout. Public diagnostic endpoints are intended for development; limit or block them at your reverse proxy if you do not want to expose feed internals to clients.

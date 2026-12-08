@@ -48,10 +48,6 @@ label, .group-label { display: block; margin-bottom: 7px; }
   background: var(--paper); padding: 16px; box-shadow: var(--shadow);
 }
 .forecast { border-top: 3px solid var(--accent); }
-.journey { margin: 0; }
-.journey > summary { min-height: 44px; display: list-item; color: var(--fg); font-size: 1.05rem; }
-.journey > summary small { display: block; font-weight: 450; margin: 3px 0 0 15px; }
-.journey[open] > summary { margin-bottom: 12px; }
 .share-actions { min-width: 0; margin-bottom: 9px; }
 .share-actions input { width: 100%; }
 .share-actions p:empty { display: none; }
@@ -88,8 +84,16 @@ label, .group-label { display: block; margin-bottom: 7px; }
 .chart-key { flex-wrap: wrap; margin-top: 5px; }
 .chart-key span { display: inline-flex; align-items: center; gap: 4px; }
 .chart-swatch { width: 10px; height: 7px; border-radius: 1px; background: var(--delay-band); }
-.chart-arrival { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--fg); z-index: 1; }
-.chart-swatch.arrival { width: 2px; height: 9px; background: var(--fg); }
+.recent { background: var(--accent-soft); padding: 10px 12px; border-radius: 10px; margin: 0 0 10px; }
+.recent small { display: block; font-size: .73rem; }
+.recent p { font-variant-numeric: tabular-nums; }
+.recent #recent-times { font-weight: 720; }
+.recent button { font-size: .78rem; min-height: 44px; }
+.recent form { margin-top: 8px; }
+.report-times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.report-times input { width: 100%; }
+.report-actions { justify-content: flex-end; margin-top: 6px; }
+#report-status:empty { display: none; }
 .schedule { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 .section-top { margin-bottom: 7px; align-items: baseline; flex-wrap: wrap; gap: 3px 10px; }
 .section-top > * { min-width: 0; }
@@ -106,11 +110,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .inline-action { border: 0; padding-inline: 3px; color: var(--accent); background: transparent; }
 .group-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
 .group-button svg { width: 16px; height: 16px; }
-.seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; }
-.seg button { padding: 8px 3px; text-align: center; }
-.seg button[aria-pressed=true] {
-  color: var(--on-accent); background: var(--accent); border-color: var(--accent);
-}
 .crossing-select {
   display: block; width: 100%; min-height: 44px; margin: 0 0 10px;
   font-size: 1rem; font-weight: 740; color: var(--fg); background: var(--soft);
@@ -119,17 +118,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .green { color: var(--green); }
 .red { color: var(--red); }
 .row > * { min-width: 0; }
-.space { margin-top: 13px; }
 .metadata { margin-top: 7px; flex-wrap: wrap; align-items: baseline; font-variant-numeric: tabular-nums; gap: 5px 12px; }
 .metadata small { font-size: .76rem; }
-.manual-field, .inputrow { display: flex; align-items: center; gap: 8px; }
-.manual-field input { width: 100%; max-width: 120px; }
 .inputrow input { width: 100%; }
-.manual-field button, #savePoint { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
 details { margin-top: 8px; }
 summary { cursor: pointer; color: var(--accent); font-size: .8rem; font-weight: 650; }
-#settings { border-top: 1px solid var(--line); padding-top: 2px; }
-#settings > summary { padding: 11px 0; }
 a { color: var(--accent); }
 .note { font-size: .77rem; color: var(--sub); margin-top: 6px; }
 .warning { color: var(--amber); }
@@ -144,7 +137,6 @@ a { color: var(--accent); }
 .footer-links a { display: inline-flex; align-items: center; min-height: 44px; }
 @media (hover: hover) {
   button:not(:disabled):not([aria-pressed=true]):hover { background: var(--accent-soft); }
-  .manual-field button:not(:disabled):hover, #savePoint:not(:disabled):hover { background: var(--accent); text-decoration: underline; }
 }
 @media (min-width: 760px) {
   main { padding: 32px 28px; }
@@ -189,33 +181,54 @@ a { color: var(--accent); }
       </select>
       <div id="headline" class="headline" aria-live="polite" aria-atomic="true">Checking trains…</div>
       <p id="explain" class="muted"></p>
-      <small id="arrival" class="hidden"></small>
       <div class="chart">
         <div id="timeline" class="chart-track" role="img" aria-disabled="true" aria-label="Estimated delays for the next 30 minutes. Numbers count trains. See times below. This chart does not show live barrier status."></div>
         <div class="chart-ticks" aria-hidden="true"><span>Now</span><span>+10 min</span><span>+20 min</span><span>+30 min</span></div>
-        <div class="chart-key"><span><i class="chart-swatch" aria-hidden="true"></i>1 train</span><span><i class="chart-swatch pair" aria-hidden="true"></i>2 trains</span><span id="chart-triple-key"><i class="chart-swatch triple" aria-hidden="true"></i>3 trains</span><span id="chart-arrival-key" class="hidden"><i class="chart-swatch arrival" aria-hidden="true"></i>Your arrival</span></div>
+        <div class="chart-key"><span><i class="chart-swatch" aria-hidden="true"></i>1 train</span><span><i class="chart-swatch pair" aria-hidden="true"></i>2 trains</span><span id="chart-triple-key"><i class="chart-swatch triple" aria-hidden="true"></i>3 trains</span></div>
       </div>
       <section class="schedule" aria-labelledby="schedule-label">
         <div class="section-top"><h2 id="schedule-label">Estimated road delays</h2><small>Next 30 min · Dublin time</small></div>
+        <aside id="recent" class="recent hidden" aria-label="Recent estimate">
+          <div class="row"><div><small>Recent estimate</small><p id="recent-times"></p></div><button id="report-open" class="quiet" type="button" aria-controls="report-form" aria-expanded="false">Report actual times</button></div>
+          <form id="report-form" class="hidden">
+            <div class="report-times">
+              <div><label for="report-close">Barrier closed</label><input id="report-close" type="time" required></div>
+              <div><label for="report-reopen">Barrier reopened</label><input id="report-reopen" type="time" required></div>
+            </div>
+            <p class="note">Dublin time. Only the crossing and times are saved.</p>
+            <div class="row report-actions"><button type="button" id="report-cancel" class="inline-action">Cancel</button><button type="submit" id="report-send">Send report</button></div>
+          </form>
+          <p id="report-status" class="note" role="status"></p>
+        </aside>
         <div id="windows" class="muted">Loading…</div>
       </section>
       <div class="row metadata"><small id="updated"></small><button id="refresh" class="inline-action refresh-button" type="button">Refresh</button></div>
       <p class="forecast-tip">Estimates from train data, not live barrier status.</p>
     </section>
-    <details class="panel journey" id="journey">
-      <summary>Check my arrival<small>Optional. See the estimate for when you’ll reach the crossing.</small></summary>
-      <div><p class="group-label" id="mode-label">Travel mode</p><div class="seg" id="modes" role="group" aria-labelledby="mode-label"><button data-mode="car">Car</button><button data-mode="walk">Walk</button><button data-mode="bike">Bike</button><button data-mode="manual">Enter time</button></div></div>
-<div class="space hidden" id="manualPanel"><label for="minutes">TRAVEL TIME TO CROSSING</label><div class="manual-field"><input id="minutes" type="number" inputmode="numeric" min="0" max="45" step="1" placeholder="e.g. 5"><span class="muted">min</span><button id="saveMinutes">Save</button></div><div class="note" id="manualStatus" aria-live="polite">Saved separately for each crossing.</div></div>
-<div class="space" id="originPanel"><p class="group-label" id="origin-label">Leaving from</p><div class="seg" id="origins" role="group" aria-labelledby="origin-label"><button data-origin="home">Home</button><button data-origin="work">Work</button><button data-origin="current">Location</button></div><div class="row space"><small id="originStatus"></small><button class="inline-action" id="locate">Use my location</button></div><details id="settings"><summary>Location settings</summary><div class="space"><label for="lat">Coordinates (optional)</label><div class="inputrow"><input id="lat" type="number" step="any" placeholder="Latitude" aria-label="Latitude"><input id="lon" type="number" step="any" placeholder="Longitude" aria-label="Longitude"></div><div class="row space"><button id="savePoint">Save coordinates</button><button id="clearPoint" class="inline-action">Forget</button></div><p class="note">For Home or Work, use your location when there, or enter coordinates. Saved only in this browser.</p></div><div class="space"><button id="route">Get route estimate</button><p class="note">Optional: sends origin and approximate crossing coordinates to the <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS routing service</a>, which logs requests. No live traffic. Otherwise estimates stay local. © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · <a href="https://www.openstreetmap.org/">Fix the map</a>.</p></div></details></div>
-    </details>
   </div>
   <footer class="footer">
-    <div class="footer-links"><span>v0.5.45</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
+    <div class="footer-links"><span>v0.5.46</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a></div>
   </footer>
 </main>
 <script>
-'use strict';const $=id=>document.getElementById(id),demo=location.protocol==='file:'||new URLSearchParams(location.search).get('demo')==='1';const crossingList=[{id:'lansdowne',name:'Lansdowne Road',lat:53.3340625,lon:-6.2290937},{id:'serpentine',name:'Serpentine Avenue',lat:53.3305668,lon:-6.2244976},{id:'sandymount',name:'Sandymount Avenue',lat:53.3277743,lon:-6.2208420},{id:'sydney',name:'Sydney Parade Avenue',lat:53.3209402,lon:-6.2117572},{id:'merrion',name:'Merrion Gates',lat:53.3163946,lon:-6.2049591}];const defaults=()=>({crossing:'serpentine',mode:'manual',origin:'home',points:{},minutes:{}});let pref=defaults();try{const stored=localStorage.getItem('crossingwatch.v4');if(stored){const p=JSON.parse(stored);if(p)pref={...pref,...p,points:p.points||{},minutes:p.minutes||{}}}else{const old=JSON.parse(localStorage.getItem('crossingwatch.v3')||'null');if(old){pref={...pref,crossing:old.crossing,mode:old.origin==='manual'?'manual':old.mode,origin:old.origin==='manual'?'home':old.origin,points:old.points||{}};for(const c of crossingList){const candidates=[`${old.origin}:${old.mode}:${c.id}`,`manual:${old.mode}:${c.id}`,`manual:car:${c.id}`,`manual:walk:${c.id}`];for(const k of candidates){const v=old.minutes?.[k];if(Number.isFinite(v)&&v>=0&&v<=45){pref.minutes[c.id]=v;break}}}}}}catch{}if(!crossingList.some(x=>x.id===pref.crossing))pref.crossing='serpentine';if(!['car','walk','bike','manual'].includes(pref.mode))pref.mode='car';if(!['home','work','current'].includes(pref.origin))pref.origin='home';let snap=null,previousLive=null,current=null,routeTime=null,routeKey='',lastRoute=0,request=0,locating=false;const now=()=>Date.now()/1000;const key=()=>[pref.origin,pref.mode,pref.crossing].join(':');function persist(){try{localStorage.setItem('crossingwatch.v4',JSON.stringify(pref))}catch{}}function point(){return pref.origin==='current'?current:pref.points[pref.origin]}function valid(p){return p&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180}function crossing(){return (snap?.crossings||crossingList).find(x=>x.id===pref.crossing)||crossingList[0]}function distance(a,b){const r=Math.PI/180,dlat=(b.lat-a.lat)*r,dlon=(b.lon-a.lon)*r;return 6371*2*Math.asin(Math.min(1,Math.sqrt(Math.sin(dlat/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dlon/2)**2)))}const speeds={car:18,walk:4.5,bike:15};function travel(){if(pref.mode==='manual'){const manual=pref.minutes[pref.crossing];return Number.isFinite(manual)&&manual>=0&&manual<=45?{minutes:manual,basis:'Manual travel time'}:null;}if(routeKey===key()&&routeTime!==null)return {minutes:routeTime,basis:'Routed estimate · no traffic'};const p=point();if(!valid(p))return null;const d=distance(p,crossing());return {minutes:Math.max(1,Math.ceil(d*1.35/speeds[pref.mode]*60)),basis:'Rough distance estimate · not a routed ETA'}}function selectUI(){const manual=pref.mode==='manual';$('crossing-select').value=pref.crossing;document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===pref.mode)));document.querySelectorAll('[data-origin]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.origin===pref.origin)));$('manualPanel').classList.toggle('hidden',!manual);$('originPanel').classList.toggle('hidden',manual);const p=point();$('originStatus').textContent=valid(p)?(pref.origin==='current'?'Location available for this session':'Saved on this device'):'Location not set';$('lat').value=valid(p)?p.lat.toFixed(6):'';$('lon').value=valid(p)?p.lon.toFixed(6):'';$('minutes').value=pref.minutes[pref.crossing]??'';$('manualStatus').textContent=Number.isFinite(pref.minutes[pref.crossing])?'Saved for '+crossing().name+'.':'Saved separately for each crossing.';$('route').disabled=manual||!valid(p);render()}
-function change(){routeTime=null;routeKey='';request++;persist();selectUI()}$('crossing-select').onchange=e=>{const id=e.currentTarget.value;if(crossingList.some(c=>c.id===id)&&id!==pref.crossing){pref.crossing=id;change()}};document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{pref.mode=b.dataset.mode;change();if(pref.mode!=='manual'&&pref.origin==='current'&&!current)locate()});document.querySelectorAll('[data-origin]').forEach(b=>b.onclick=()=>{pref.origin=b.dataset.origin;change();if(pref.origin==='current'&&!current)locate()});function locate(){if(locating||pref.mode==='manual')return;if(!navigator.geolocation){$('originStatus').textContent='Location unavailable; select Manual to enter travel time.';return}const target=pref.origin;locating=true;$('originStatus').textContent='Requesting location…';navigator.geolocation.getCurrentPosition(p=>{locating=false;const v={lat:p.coords.latitude,lon:p.coords.longitude};if(target==='current')current=v;else pref.points[target]=v;change()},e=>{locating=false;$('originStatus').textContent='Location unavailable: '+e.message;$('settings').open=true},{enableHighAccuracy:false,timeout:12000,maximumAge:30000})}$('locate').onclick=locate;$('savePoint').onclick=()=>{if(pref.mode==='manual')return;const p={lat:$('lat').valueAsNumber,lon:$('lon').valueAsNumber};if(!valid(p)){alert('Enter valid coordinates.');return}if(pref.origin==='current')current=p;else pref.points[pref.origin]=p;change()};$('clearPoint').onclick=()=>{if(pref.origin==='current')current=null;else delete pref.points[pref.origin];change()};$('saveMinutes').onclick=()=>{const v=$('minutes').valueAsNumber;if(!Number.isInteger(v)||v<0||v>45){$('manualStatus').textContent='Enter a whole number from 0 to 45.';return}pref.minutes[pref.crossing]=v;change()};$('minutes').addEventListener('keydown',e=>{if(e.key==='Enter')$('saveMinutes').click()});$('forget').onclick=()=>{pref=defaults();current=null;change();try{localStorage.removeItem('crossingwatch.v3')}catch{}};$('route').onclick=async()=>{if(pref.mode==='manual'||Date.now()-lastRoute<1500)return;const p=point(),c=crossing();if(!valid(p))return;if(!confirm('Send these coordinates to the external routing service?'))return;lastRoute=Date.now();const token=++request,k=key();$('route').disabled=true;$('originStatus').textContent='Calculating route…';try{const mode={walk:'foot',bike:'bike',car:'car'}[pref.mode];const u=`https://routing.openstreetmap.de/routed-${mode}/route/v1/driving/${p.lon},${p.lat};${c.lon},${c.lat}?overview=false&steps=false`;const data=await fetchDeadline(u);const duration=data.routes?.[0]?.duration;if(!Number.isFinite(duration))throw Error('No route');if(token!==request)return;routeTime=Math.ceil(duration/60);routeKey=k;$('originStatus').textContent='Route estimated · approximate crossing pin';render()}catch(e){if(token===request)$('originStatus').textContent='Routing unavailable; use local estimate or Manual.'}finally{if(token===request)$('route').disabled=pref.mode==='manual'||!valid(point())}};
+'use strict';
+const $=id=>document.getElementById(id);
+const demo=location.protocol==='file:'||new URLSearchParams(location.search).get('demo')==='1';
+const crossingList=[{id:'lansdowne'},{id:'serpentine'},{id:'sandymount'},{id:'sydney'},{id:'merrion'}];
+const validCrossing=id=>crossingList.some(c=>c.id===id);
+let pref={crossing:'serpentine'},snap=null,previousLive=null;
+try{
+ const previous=localStorage.getItem('crossingwatch.v4')||localStorage.getItem('crossingwatch.v3');
+ const selected=localStorage.getItem('crossingwatch.crossing')||JSON.parse(previous||'null')?.crossing;
+ if(validCrossing(selected))pref.crossing=selected;
+}catch{}
+const now=()=>Date.now()/1000;
+function persist(){try{localStorage.setItem('crossingwatch.crossing',pref.crossing)}catch{}}
+function selectUI(){$('crossing-select').value=pref.crossing;render()}
+$('crossing-select').onchange=e=>{
+ const id=e.currentTarget.value;
+ if(validCrossing(id)&&id!==pref.crossing){pref.crossing=id;lastSent=null;closeReport();persist();selectUI()}
+};
 async function fetchDeadline(url, options={}){
  const controller=new AbortController();
  const timer=setTimeout(()=>controller.abort(),10000);
@@ -281,15 +294,14 @@ function periodCount(p){
 // Use the same periods as the list. An outlined group conveys overlapping
 // predictions, not a confirmed uninterrupted closure. Real gaps stay blank.
 const plottedPeriods=new Map();
-let plottedCrossing=null,plottedArrival=null,plotEnabled=null;
-function drawTimeline(periods,t,arrival,available){
+let plottedCrossing=null,plotEnabled=null;
+function drawTimeline(periods,t,available){
  const track=$('timeline'),stop=t+displayHorizon;
  // A crossing switch must not reuse bars from the previous crossing.
  if(plottedCrossing!==pref.crossing){
    track.replaceChildren();
    plottedPeriods.clear();
    plottedCrossing=pref.crossing;
-   plottedArrival=null;
  }
  if(plotEnabled!==available){
    track.setAttribute('aria-disabled',String(!available));
@@ -333,19 +345,74 @@ function drawTimeline(periods,t,arrival,available){
    p.label?.remove();
    plottedPeriods.delete(id);
  }
- const mark=available&&arrival!==null&&arrival>=t&&arrival<stop;
- if(mark){
-   if(!plottedArrival){
-     plottedArrival=node('b',null,'chart-arrival');
-     track.append(plottedArrival);
-   }
-   plottedArrival.style.left=pc(arrival-t);
- }else if(plottedArrival){
-   plottedArrival.remove();
-   plottedArrival=null;
- }
- $('chart-arrival-key').classList.toggle('hidden',!mark);
 }
+const sentReports=new Set();
+let reportDraft=null,lastSent=null,reporting=false;
+function closeReport(){
+ reportDraft=null;
+ $('report-form').classList.add('hidden');
+ $('report-open').setAttribute('aria-expanded','false');
+ $('report-status').textContent='';
+}
+function showRecent(t){
+ if(reportDraft&&reportDraft.end+600<=t)closeReport();
+ const justSent=lastSent&&t-lastSent.at<10?lastSent.estimate:null;
+ const e=reportDraft||justSent||(!demo&&snap?.recentClosures?.[pref.crossing]);
+ const show=!!e&&(reportDraft||justSent||e.end<=t&&t-e.end<120);
+ $('recent').classList.toggle('hidden',!show);
+ if(!show)return;
+ $('recent-times').textContent=`${fmt(e.start)}–${fmt(e.end)}`;
+ $('report-open').classList.toggle('hidden',!!reportDraft||sentReports.has(e.id));
+ if(!reportDraft)$('report-status').textContent=sentReports.has(e.id)?'Report saved.':'';
+}
+$('report-open').onclick=()=>{
+ const e=snap?.recentClosures?.[pref.crossing];
+ if(!e||e.end>now()||now()-e.end>=120||demo||reporting||sentReports.has(e.id))return;
+ reportDraft={...e};
+ $('report-close').value=fmt(e.start);
+ $('report-reopen').value=fmt(e.end);
+ $('report-status').textContent='';
+ $('report-form').classList.remove('hidden');
+ $('report-open').setAttribute('aria-expanded','true');
+ $('report-close').focus();
+ showRecent(now());
+};
+$('report-cancel').onclick=()=>{closeReport();showRecent(now())};
+// Find the Dublin wall-clock minute nearest the prediction. This handles
+// midnight and the two appearances of a minute when the clocks move back.
+function observedMinute(value,near){
+ if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(value))return null;
+ const base=Math.floor(near/60)*60;
+ for(let shift=0;shift<=10;shift++){
+   for(const direction of shift?[1,-1]:[1]){
+     const t=base+shift*direction*60;
+     if(fmt(t)===value)return t;
+   }
+ }
+ return null;
+}
+$('report-form').onsubmit=async ev=>{
+ ev.preventDefault();
+ const e=reportDraft;
+ if(!e||reporting)return;
+ const closed=observedMinute($('report-close').value,e.start),opened=observedMinute($('report-reopen').value,e.end);
+ if(closed===null||opened===null||opened<closed||opened>now()){
+   $('report-status').textContent='Enter the times you saw, in order (within 10 minutes of the estimate).';
+   return;
+ }
+ reporting=true;
+ $('report-send').disabled=true;
+ try{
+   await fetchDeadline('/api/closure-report',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:e.id,closed,opened})});
+   sentReports.add(e.id);
+   if(reportDraft===e){lastSent={estimate:e,at:now()};closeReport();showRecent(now());}
+ }catch{
+   if(reportDraft===e)$('report-status').textContent='Report not saved. Try again.';
+ }finally{
+   reporting=false;
+   $('report-send').disabled=false;
+ }
+};
 // A small revision for the same train is not evidence that the road
 // opened. Hold a possible-delay headline only inside both estimates'
 // bounds; leave actual timestamps and any explicit predicted break alone.
@@ -359,7 +426,8 @@ function revisedDelayStillPossible(previous,windows,crossing,t){
  });
 }
 function render(){
- const t=now(),v=travel(),a=v?t+v.minutes*60:null;
+ const t=now();
+ showRecent(t);
  const fresh=!!(snap&&(snap.mode==='demo'||(['live','degraded'].includes(snap.mode)&&t-snap.fetched<120)));
  const conflicts=new Set(snap?.crossingConflicts?.[pref.crossing]||[]);
  const limited=conflicts.size>0;
@@ -372,12 +440,10 @@ function render(){
  const p=periods(nominal);
  const visible=periods(nominal.filter(x=>x.start<t+displayHorizon));
  const available=fresh||provisional;
- drawTimeline(visible,t,fresh?a:null,available);
+ drawTimeline(visible,t,available);
  const breaks=p.filter(x=>x.breakBefore&&x.cycles===1).map(x=>({start:x.start-x.breakBefore,end:x.start,seconds:x.breakBefore}));
  const age=snap?.fetched?Math.max(0,Math.floor(t-snap.fetched)):null;
  $('updated').textContent=available&&age!==null?(demo?'Example only':cached?`Last update · ${age}s ago`:`Updated ${age}s ago`):'';
- $('arrival').textContent=v?`Arrive around ${fmt(a)} · ${v.minutes} min`:'';$('arrival').title=v?.basis||'';
- $('arrival').classList.toggle('hidden',!v);
  const headline=$('headline'), explain=$('explain'), list=$('windows');
  const say=(value,detail='')=>{
    if(headline.textContent!==value)headline.textContent=value;
@@ -393,10 +459,9 @@ function render(){
  }
  if(limited||provisional||reconnecting){
    const next=visible[0];
-   if(v)say('No arrival estimate');
-   else if(next)say(next.start<=t||revisionNow?'Delay possible now':`Next estimated delay: ${fmt(next.start)}`,'');
+   if(next)say(next.start<=t||revisionNow?'Delay possible now':`Next estimated delay: ${fmt(next.start)}`,'');
    else say('No forecast available');
- }else if(!v){
+ }else{
    const next=visible[0], uncertainNow=windows.some(x=>riskStart(x)<=t&&t<riskEnd(x));
    if(next&&next.cycles>1)say(next.start<=t?'Delay expected now':`Delay expected in ~${mins(next.start-t)} min`,'');
    else if(breaks.some(x=>x.start<=t&&t<x.end))say('Short break estimated');
@@ -405,17 +470,6 @@ function render(){
    else if(next)say(`Delay expected in ~${mins(next.start-t)} min`,`${fmt(next.start)}–${fmt(next.end)}`);
    else if(uncertainNow)say('No delay time to show');
    else say('No delay estimated');
- }else if(v.minutes>45){
-   say('Outside forecast range');
- }else {
-   const core=p.find(x=>x.start<=a&&a<x.end);
-   const buffer=v.basis.startsWith('Rough')?120:60;
-   const uncertain=windows.some(x=>riskStart(x)<=a+buffer&&riskEnd(x)>a-buffer);
-   if(core&&core.cycles>1)say('Delay possible at your arrival');
-   else if(core)say(`Possible wait ~${mins(core.end-a)} min`,`Estimated at ${fmt(a)}.`);
-   else if(breaks.some(x=>x.start<=a&&a<x.end))say('Short break estimated');
-   else if(uncertain)say('Delay possible at your arrival');
-   else say('No delay estimated',`For your arrival at ${fmt(a)}.`);
  }
  if(!visible.length){
    return;
