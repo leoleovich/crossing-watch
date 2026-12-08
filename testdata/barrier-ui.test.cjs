@@ -60,6 +60,7 @@ function render(windows, now, { minutes, mode = 'live', click, select, saved, wi
     listed: text(elements.get('windows')),
     headline: elements.get('headline').textContent,
     detail: elements.get('explain').textContent,
+    counts: elements.get('timeline').children.filter(n=>n.className.startsWith('chart-count')),
     bands: elements.get('timeline').children.filter(n=>n.tag==='i')
   };
 }
@@ -115,7 +116,8 @@ test('separate cycles show just the number of trains expected', () => {
   const v=render([one,two],base);
   const counts=v.rows.map(row=>row.children.at(-1).children.find(x=>x.className==='window-trains')?.textContent);
   assert.deepEqual(counts,['1 train','2 trains']);
-  assert.deepEqual(v.bands.map(n=>[n.textContent,n.dataset.trains]),[['1','1'],['2','2']]);
+  assert.deepEqual(v.bands.map(n=>n.dataset.trains),['1','2']);
+  assert.deepEqual(v.counts.map(n=>n.textContent),['1','2']);
   assert.doesNotMatch(v.listed,/northbound|southbound/i);
 });
 test('overlapping cycles do not masquerade as one multi-train closure', () => {
@@ -125,10 +127,12 @@ test('overlapping cycles do not masquerade as one multi-train closure', () => {
   assert.ok(v.bands.filter(n=>n.className.includes('overlap')).every(n=>!n.textContent&&!n.dataset.trains));
   assert.match(v.listed,/Around/);
 });
-test('a very short bar uses its color without spilling its number', () => {
+test('a short bar still shows its number without changing its duration', () => {
   const v=render([windowAt(0,20,90)],base);
   assert.equal(v.bands[0].dataset.trains,'1');
-  assert.equal(v.bands[0].textContent,'');
+  assert.equal(v.counts[0].textContent,'1');
+  assert.equal(v.counts[0].className,'chart-count compact');
+  assert.equal(Math.round(parseFloat(v.bands[0].style.width)*18),20);
   assert.match(v.listed,/1 train/);
 });
 test('the graph clips to thirty minutes and does not plot unavailable data', () => {
@@ -270,7 +274,8 @@ test('real startup renders the schedule and graph from the forecast API', async 
   vm.runInContext(script,ctx);
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(elements.headline.textContent,'Delay expected now');
-  assert.equal(elements.timeline.children.length,1);
+  assert.equal(elements.timeline.children.filter(n=>n.tag==='i').length,1);
+  assert.equal(elements.timeline.children.find(n=>n.className==='chart-count').textContent,'1');
   assert.equal(elements.windows.children.length,1);
 });
 test('forecast fetch works with AbortController, even without AbortSignal.timeout', async () => {
@@ -341,7 +346,7 @@ test('a modeled three-train cycle shows three trains and its own graph color', (
   const v=render([x],base);
   assert.equal(v.rows.length,1);
   assert.match(v.listed,/3 trains/);
-  assert.equal(v.bands[0].textContent,'3');
+  assert.equal(v.counts[0].textContent,'3');
   assert.equal(v.bands[0].dataset.trains,'3');
   assert.equal(v.elements.get('chart-triple-key').classList.contains('hidden'),false);
   assert.equal(render([windowAt(0,195,255)],base).elements.get('chart-triple-key').classList.contains('hidden'),true);
@@ -393,7 +398,8 @@ test('a known train with a forecast slot gets one solid bar and no duplicate das
   const v=render([x],base,{conflicts:['one','two','unplaced'],timingPending:[
     {id:'one',start:base+90,end:base+210},{id:'two',start:base+100,end:base+220},{id:'unplaced',start:base+390,end:base+450}
   ]});
-  assert.deepEqual(v.bands.map(n=>[n.textContent,n.dataset.trains]),[['2','2']]);
+  assert.deepEqual(v.bands.map(n=>n.dataset.trains),['2']);
+  assert.deepEqual(v.counts.map(n=>n.textContent),['2']);
   assert.equal(v.elements.get('timeline').children.filter(n=>n.className==='chart-train').length,1);
 });
 test('overlapping slots may identify distinct trains without promising one continuous closure', () => {
@@ -427,4 +433,11 @@ test('forecast failures schedule short, bounded foreground retries', () => {
   ctx.setTimeout=(fn,delay)=>{timers.push(delay);return 1;};
   vm.runInContext('queueForecastRetry(); forecastRetryTimer=null; queueForecastRetry(); forecastRetryTimer=null; queueForecastRetry()',ctx);
   assert.deepEqual(timers,[4000,8000]);
+});
+
+test('a clipped edge retains the count without widening the delay bar', () => {
+  const v=render([windowAt(-170,5,90),windowAt(1795,1965,2025)],base);
+  assert.deepEqual(v.counts.map(n=>[n.textContent,n.className]),[['1','chart-count compact'],['1','chart-count compact']]);
+  assert.deepEqual(v.bands.map(n=>Math.round(parseFloat(n.style.width)*18)),[5,5]);
+  assert.ok(v.counts.every(n=>n.style.left.startsWith('clamp(4px')));
 });

@@ -69,10 +69,14 @@ label, .group-label { display: block; margin-bottom: 7px; }
   background-size: calc(100% / 3) 100%;
 }
 .chart-track[aria-disabled="true"] { background: var(--line); }
-.chart-band {
-  position: absolute; top: 2px; bottom: 2px; overflow: hidden;
-  display: grid; place-items: center; background: var(--line); color: var(--band-ink);
-  font-size: .61rem; font-weight: 850; font-style: normal; line-height: 1;
+.chart-band { position: absolute; top: 2px; bottom: 2px; background: var(--line); }
+.chart-count {
+  position: absolute; top: 50%; transform: translate(-50%,-50%); z-index: 3;
+  color: var(--band-ink); font-size: .61rem; font-weight: 850; line-height: 1;
+  pointer-events: none;
+}
+.chart-count.compact {
+  color: var(--fg); text-shadow: -1px 0 var(--paper), 1px 0 var(--paper), 0 1px var(--paper), 0 -1px var(--paper);
 }
 .chart-band[data-trains="1"] { background: var(--delay-band); }
 .chart-band[data-trains="2"], .chart-swatch.pair { background: var(--pair-band); }
@@ -237,7 +241,7 @@ a { color: var(--accent); }
     </details>
   </div>
   <footer class="footer">
-    <div class="footer-links"><span>v0.5.33</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
+    <div class="footer-links"><span>v0.5.34</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
   </footer>
 </main>
 <script>
@@ -332,16 +336,26 @@ function drawTimeline(windows,t,arrival,available,pending){
    previous=time;
  }
  let triple=false;
+ const labels=[], plotWidth=track.clientWidth||300;
  for(const part of parts){
    const count=part.x?trainCount(part.x):0;
-   // Small slivers still get the color. The schedule always shows the count.
-   const label=count&&longest.get(part.x)===part&&part.duration>=90?String(count):'';
-   const band=node('i',label,part.x?'chart-band':'chart-band overlap');
+   const band=node('i',null,part.x?'chart-band':'chart-band overlap');
    if(count)band.dataset.trains=String(count);
    if(count===3)triple=true;
    if(!part.x)band.title='Overlapping forecast times; reopening between trains isn’t estimated.';
    band.style.left=pc(part.start-t);band.style.width=pc(part.duration);track.append(band);
+   if(count&&longest.get(part.x)===part){
+     const compact=plotWidth*part.duration/displayHorizon<9;
+     const label=node('b',String(count),'chart-count'+(compact?' compact':''));
+     // A clipped edge may be narrower than a digit. Let the digit
+     // extend within the plot rather than misrepresent occupied time.
+     label.style.left='clamp(4px, '+pc(part.start+part.duration/2-t)+', calc(100% - 4px))';
+     label.setAttribute('aria-hidden','true');
+     labels.push(label);
+   }
  }
+ track.append(...labels);
+
  let unconfirmed=false;
  if(available)for(const h of pending){
    if(represented.has(h.id))continue;

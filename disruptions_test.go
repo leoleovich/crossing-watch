@@ -205,3 +205,24 @@ func TestActivePairKeepsExistingETAWhenSecondWaitsAtAdjacentUpstreamPlatform(t *
 		t.Fatal(got)
 	}
 }
+
+func TestTwoNominalGapsCannotSqueezeMiddleClosureIntoASliver(t *testing.T) {
+	c := crossings[0]
+	w := disruptions(c, []Train{
+		{ID: "first", ETA: 1100, Direction: "S"},
+		{ID: "middle", ETA: 1144, Direction: "N"},
+		{ID: "last", ETA: 1188, Direction: "S"},
+	}, 1000)
+	if len(w) != 3 || w[1].EstimatedBreakBefore != 20 || w[2].EstimatedBreakBefore != 0 {
+		t.Fatal(w)
+	}
+	for i, window := range w {
+		want := int64(1100 + i*44)
+		if window.End-window.Start < minimumStandalone || window.Trains[0].ETA != want {
+			t.Fatalf("changed passage time or manufactured a sliver: %+v", window)
+		}
+	}
+	if w[2].Start > w[1].End {
+		t.Fatal("promised reopening between overlapping windows", w)
+	}
+}

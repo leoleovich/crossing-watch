@@ -8,6 +8,7 @@ import (
 const (
 	releaseEstimate   = int64(45)
 	reopeningEstimate = int64(20)
+	minimumStandalone = releaseEstimate // forecast guard, not a physical minimum
 	raisingReserve    = int64(8)
 	loweringReserve   = int64(26)
 	opposingRaise     = int64(5)
@@ -81,8 +82,18 @@ func fitReopenings(ws []Window) {
 			}
 			continue
 		}
-		prev.End = max(last.ETA+raise, min(prev.End, first.ETA-lower-reopeningEstimate))
-		next.Start = prev.End + reopeningEstimate
+		prevEnd := max(last.ETA+raise, min(prev.End, first.ETA-lower-reopeningEstimate))
+		nextStart := prevEnd + reopeningEstimate
+		if prevEnd-prev.Start < minimumStandalone || next.End-nextStart < minimumStandalone {
+			// Don't manufacture two short openings by squeezing an
+			// entire middle closure into an implausibly short sliver.
+			// Preserve the separate train forecasts without promising a gap.
+			next.Start = min(max(next.Start, prev.Start), prev.End)
+			next.RiskStart = min(next.RiskStart, next.Start)
+			continue
+		}
+		prev.End = prevEnd
+		next.Start = nextStart
 		next.EstimatedBreakBefore = reopeningEstimate
 	}
 }
