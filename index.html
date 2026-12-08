@@ -90,7 +90,17 @@ label, .group-label { display: block; margin-bottom: 7px; }
 .recent button { font-size: .78rem; min-height: 44px; }
 .recent form { margin-top: 8px; }
 .report-times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.report-times input { width: 100%; }
+/* iOS WebKit can add field padding outside a 100%-wide native time input. */
+.report-times > div { min-width: 0; }
+.report-times input[type="time"] {
+  display: block; width: 100%; min-width: 0; max-width: 100%;
+  box-sizing: border-box; padding: 0; text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.report-times input[type="time"]::-webkit-date-and-time-value { min-width: 0; margin: 0; text-align: center; }
+@media (max-width: 360px) {
+  .report-times { grid-template-columns: minmax(0, 1fr); }
+}
 .report-actions { justify-content: flex-end; margin-top: 6px; }
 #report-status:empty { display: none; }
 .schedule { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
@@ -206,7 +216,7 @@ a { color: var(--accent); }
     </section>
   </div>
   <footer class="footer">
-    <div class="footer-links"><span>v0.5.49</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a></div>
+    <div class="footer-links"><span>v0.5.50</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a></div>
   </footer>
 </main>
 <script>

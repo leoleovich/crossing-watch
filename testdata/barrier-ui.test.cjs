@@ -529,3 +529,11 @@ test('forecasts auto-refresh while visible without a manual button',()=>{
   assert.match(script,/setInterval\(\(\)=>\{if\(!document\.hidden\)\{if\(!demo\)refresh\(\);else render\(\)\}\},15000\)/);
   assert.match(script,/visibilitychange.*render\(\);refresh\(\)/);
 });
+
+test('native time pickers stay inside their columns and stack on narrow phones',()=>{
+  const rule=html.match(/\.report-times input\[type="time"\] \{([^}]+)\}/)[1];
+  assert.match(rule,/display:\s*block;.*width:\s*100%;.*min-width:\s*0;.*max-width:\s*100%;/s);
+  assert.match(rule,/box-sizing:\s*border-box;\s*padding:\s*0;/);
+  assert.match(html,/@media \(max-width: 360px\)\s*\{\s*\.report-times\s*\{\s*grid-template-columns: minmax\(0, 1fr\);/);
+  assert.equal((html.match(/<input id="report-(?:close|reopen)" type="time" required>/g)||[]).length,2);
+});
