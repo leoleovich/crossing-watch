@@ -26,7 +26,7 @@ function element(tag = '') {
     append(...children) { this.children.push(...children); }
   };
 }
-function render(windows, now, { minutes, mode = 'live', click, select, saved, windowsByCrossing, conflicts, page = 'http://localhost/', browser = {}, fetchImpl } = {}) {
+function render(windows, now, { minutes, mode = 'live', click, select, saved, windowsByCrossing, conflicts, timingPending, page = 'http://localhost/', browser = {}, fetchImpl } = {}) {
   const elements = new Map();
   const buttons = [...html.matchAll(/<button[^>]*data-(mode|origin)="([^"]+)"/g)]
     .map(([, key, value]) => {const el=element('button'); el.dataset[key]=value; return el;});
@@ -42,10 +42,10 @@ function render(windows, now, { minutes, mode = 'live', click, select, saved, wi
     document, URL, URLSearchParams, location: new URL(page), navigator: browser,
     AbortController, setTimeout, clearTimeout, fetch: fetchImpl,
     Date: class extends Date { static now() { return clock.now*1000; } },
-    windows, minutes, mode, windowsByCrossing, conflicts, fetched: now
+    windows, minutes, mode, windowsByCrossing, conflicts, timingPending, fetched: now
   });
   vm.runInContext(methods + `
-    snap={mode, fetched, windows:windowsByCrossing??{serpentine:windows},crossingConflicts:{serpentine:conflicts}};
+    snap={mode, fetched, windows:windowsByCrossing??{serpentine:windows},crossingConflicts:{serpentine:conflicts},timingPending:{serpentine:timingPending}};
     if (minutes !== undefined) {pref.mode='manual'; pref.minutes.serpentine=minutes;}
     selectUI();
   `, ctx);
@@ -154,13 +154,13 @@ test('limited coverage still shows the schedule and does not give confident trip
   const partial = render([windowAt(-135, 60, 120)], base, {mode:'partial'});
   assert.equal(partial.headline, 'Delay possible now');
   assert.equal(partial.rows.length,1);
-  assert.match(partial.elements.get('chart-note').textContent, /Some train times are missing/);
+  assert.match(partial.elements.get('chart-note').textContent, /Feed coverage is limited/);
   assert.doesNotMatch(partial.listed,/missing|uncertain/);
   const unresolved = render([windowAt(-135, 60, 120)], base, {conflicts:['uncertain'], minutes:0});
   assert.equal(unresolved.headline, 'Arrival timing uncertain');
-  assert.equal(unresolved.elements.get('feed').textContent, 'Limited train data');
+  assert.equal(unresolved.elements.get('feed').textContent, 'Live train data');
   assert.equal(unresolved.rows.length,1);
-  assert.match(unresolved.elements.get('chart-note').textContent,/Some train times are missing/);
+  assert.match(unresolved.elements.get('pending-text').textContent,/1 train awaiting update/);
   assert.doesNotMatch(unresolved.listed,/missing|uncertain/);
   const limitedEmpty=render([],base,{conflicts:['uncertain']});
   assert.equal(limitedEmpty.headline,'Timing uncertain');
@@ -173,7 +173,7 @@ test('multiple unresolved cycles share one explanation beside the graph', () => 
   assert.equal(v.rows.length,2);
   assert.match(v.listed,/Around/);
   assert.doesNotMatch(v.listed,/uncertain|missing|reopening/i);
-  assert.equal(v.elements.get('chart-note').textContent,'Some train times are missing. Striped estimates have no clear reopening time.');
+  assert.equal(v.elements.get('chart-note').textContent,'Striped estimates have no clear reopening time.');
   assert.equal(v.elements.get('chart-note').classList.contains('hidden'),false);
 });
 test('the schedule stays in the crossing card at all widths, above optional arrival settings', () => {
@@ -343,4 +343,32 @@ test('the footer omits display mode and diagnostic links but keeps a forecast di
   const footer = html.match(/<footer[\s\S]*?<\/footer>/)[0];
   assert.doesNotMatch(footer, /Always obey crossing signals|>Demo<|>Live<|Feed diagnostics/);
   assert.match(html, /Estimates from train data, not live barrier status/);
+});
+
+test('a pending train appears on the timeline and moves only with revised timing data', () => {
+  const hint={id:'one',start:base+90,end:base+210,station:'LDWNE'};
+  const v=render([],base,{conflicts:['one'],timingPending:[hint]});
+  const markers=()=>v.elements.get('timeline').children.filter(n=>n.className.split(' ').includes('chart-train'));
+  assert.equal(markers().length,1);
+  assert.equal(Math.round(parseFloat(markers()[0].style.left)*18),150);
+  assert.match(v.elements.get('pending-text').textContent,/last seen at Lansdowne Road/);
+  assert.equal(v.rows.length,0);
+  vm.runInContext('snap.timingPending.serpentine[0]={id:"one", start:fetched+210, end:fetched+330}; render()',v.ctx);
+  assert.equal(Math.round(parseFloat(markers()[0].style.left)*18),270);
+  v.clock.now=base+300;
+  vm.runInContext('snap.fetched=fetched+300; render()',v.ctx);
+  assert.equal(markers()[0].className,'chart-train at-now');
+  assert.equal(markers()[0].style.left,'0%');
+  vm.runInContext('snap.crossingConflicts.serpentine=[]; render()',v.ctx);
+  assert.equal(markers().length,0);
+  assert.equal(v.elements.get('pending-row').classList.contains('hidden'),true);
+});
+test('a pending train without a usable ETA stays at the Now edge without asserting an arrival', () => {
+  const v=render([],base,{conflicts:['one'],timingPending:[{id:'one',station:'SMONT'}]});
+  const marker=v.elements.get('timeline').children.find(n=>n.className==='chart-train at-now');
+  assert.ok(marker);
+  assert.equal(marker.style.left,'0%');
+  assert.match(marker.title,/not an arrival time/);
+  assert.match(v.elements.get('pending-text').textContent,/last seen at Sandymount/);
+  assert.notEqual(v.headline,'No delay estimated');
 });

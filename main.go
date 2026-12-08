@@ -92,17 +92,24 @@ type Window struct {
 	RiskEnd              int64   `json:"riskEnd"`
 	EstimatedBreakBefore int64   `json:"estimatedBreakBefore,omitempty"`
 }
+type TimingHint struct {
+	ID      string `json:"id"`
+	Start   int64  `json:"start,omitempty"`
+	End     int64  `json:"end,omitempty"`
+	Station string `json:"station,omitempty"`
+}
 type Snapshot struct {
-	Fetched           int64               `json:"fetched"`
-	Mode              string              `json:"mode"`
-	Boards            []string            `json:"boards"`
-	Errors            []string            `json:"errors"`
-	Crossings         []Crossing          `json:"crossings"`
-	Windows           map[string][]Window `json:"windows"`
-	Stats             TrackerStats        `json:"tracker"`
-	Version           string              `json:"version,omitempty"`
-	CrossingConflicts map[string][]string `json:"crossingConflicts,omitempty"`
-	Reasons           []Reason            `json:"reasons,omitempty"`
+	Fetched           int64                   `json:"fetched"`
+	Mode              string                  `json:"mode"`
+	Boards            []string                `json:"boards"`
+	Errors            []string                `json:"errors"`
+	Crossings         []Crossing              `json:"crossings"`
+	Windows           map[string][]Window     `json:"windows"`
+	Stats             TrackerStats            `json:"tracker"`
+	Version           string                  `json:"version,omitempty"`
+	CrossingConflicts map[string][]string     `json:"crossingConflicts,omitempty"`
+	TimingPending     map[string][]TimingHint `json:"timingPending,omitempty"`
+	Reasons           []Reason                `json:"reasons,omitempty"`
 }
 
 func clock(s string, ref time.Time) int64 {
@@ -233,6 +240,7 @@ type Store struct {
 	boardStatus   map[string]FeedStatus // polling goroutine only
 	currentStatus FeedStatus
 	pollSequence  uint64
+	timingCache   map[string]map[string]timingReference // polling goroutine only
 }
 
 func main() {

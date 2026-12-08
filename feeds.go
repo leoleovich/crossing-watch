@@ -251,6 +251,7 @@ func (s *Store) poll(ctx context.Context) {
 	snap := Snapshot{Fetched: now, Mode: mode, Boards: good, Errors: errs, Crossings: crossings, Windows: windows, Stats: stats}
 	snap.Version = version
 	snap.CrossingConflicts = t.CrossingConflicts
+	snap.TimingPending = s.rememberTiming(pred, t.CrossingConflicts, t.Trains, t.LastPlans, now)
 	snap.Reasons = qualityReasons(snap)
 	diag := diagnostic(snap, t, s.boardStatus, s.currentStatus, started, s.pollSequence)
 	s.mu.Lock()

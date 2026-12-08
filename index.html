@@ -77,6 +77,18 @@ label, .group-label { display: block; margin-bottom: 7px; }
 .chart-band[data-trains="1"] { background: var(--delay-band); }
 .chart-band[data-trains="2"], .chart-swatch.pair { background: var(--pair-band); }
 .chart-band[data-trains="3"], .chart-swatch.triple { background: var(--multi-band); }
+.chart-band.pending { background: var(--line); }
+.chart-train, .pending-icon {
+  width: 15px; height: 15px; border-radius: 4px; background: var(--accent); color: var(--on-accent);
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+}
+.chart-train { position: absolute; top: 2px; transform: translateX(-50%); z-index: 2; }
+.chart-train.at-now { transform: none; }
+.chart-train.at-later { transform: translateX(-100%); }
+.chart-train::before, .pending-icon::before {
+  content: ""; width: 11px; height: 11px; background: currentColor; mask: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='white' d='M4 13l-2 2h2l2-2h4l2 2h2l-2-2a2 2 0 0 0 2-2V4a3 3 0 0 0-3-3H5a3 3 0 0 0-3 3v7a2 2 0 0 0 2 2zM4 4h8v4H4zm2 7a1 1 0 1 1-2 0 1 1 0 0 1 2 0zm6 0a1 1 0 1 1-2 0 1 1 0 0 1 2 0z'/%3E%3C/svg%3E");
+}
+.pending-row { display: flex; align-items: center; gap: 5px; margin-top: 5px; color: var(--sub); font-size: .73rem; }
 .chart-band.uncertain {
   background: repeating-linear-gradient(135deg, var(--delay-band) 0 3px, var(--paper) 3px 6px);
 }
@@ -209,9 +221,10 @@ a { color: var(--accent); }
       <p id="explain" class="muted"></p>
       <small id="arrival" class="hidden"></small>
       <div class="chart">
-        <div id="timeline" class="chart-track" role="img" aria-disabled="true" aria-label="Estimated gate closures for the next 30 minutes. Numbers indicate expected trains per closure. See times below. Striped areas have no clear reopening estimate. Blank areas do not indicate the barrier is open."></div>
+        <div id="timeline" class="chart-track" role="img" aria-disabled="true" aria-label="Estimated gate closures for the next 30 minutes. Numbers indicate expected trains per closure. See times below. Train icons show trains with timing pending. Striped areas have no clear reopening estimate. Blank areas do not indicate the barrier is open."></div>
         <div class="chart-ticks" aria-hidden="true"><span>Now</span><span>+10 min</span><span>+20 min</span><span>+30 min</span></div>
         <div class="chart-key"><span><i class="chart-swatch" aria-hidden="true"></i>1 train</span><span><i class="chart-swatch pair" aria-hidden="true"></i>2 trains</span><span id="chart-triple-key" class="hidden"><i class="chart-swatch triple" aria-hidden="true"></i>3 trains</span><span id="chart-arrival-key" class="hidden"><i class="chart-swatch arrival" aria-hidden="true"></i>Your arrival</span></div>
+        <p id="pending-row" class="pending-row hidden"><span class="pending-icon" aria-hidden="true"></span><span id="pending-text"></span></p>
         <p id="chart-note" class="chart-note hidden"></p>
       </div>
       <section class="schedule" aria-labelledby="schedule-label">
@@ -229,7 +242,7 @@ a { color: var(--accent); }
     </details>
   </div>
   <footer class="footer">
-    <div class="footer-links"><span>v0.5.24</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
+    <div class="footer-links"><span>v0.5.25</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a><button class="inline-action" id="forget" type="button">Clear preferences</button></div>
   </footer>
 </main>
 <script>
@@ -291,7 +304,7 @@ function periods(w){
 }
 // Plot the original intervals on one time axis, not the span of an overlap
 // group. A genuine estimated break remains unpainted at its exact width.
-function drawTimeline(windows,t,arrival,available){
+function drawTimeline(windows,t,arrival,available,pending,conflicts){
  const track=$('timeline'),changes=new Map(),stop=t+displayHorizon;
  track.replaceChildren();
  track.setAttribute('aria-disabled',String(!available));
@@ -323,10 +336,22 @@ function drawTimeline(windows,t,arrival,available){
    const count=part.x?trainCount(part.x):0;
    // Small slivers still get the color. The schedule always shows the count.
    const label=count&&longest.get(part.x)===part&&part.duration>=90?String(count):'';
-   const band=node('i',label,part.x?'chart-band':'chart-band uncertain');
-   if(count)band.dataset.trains=String(count);
-   if(count===3)triple=true;
+   const pendingBand=part.x?.trains?.some(tr=>conflicts.has(tr.id));
+   const band=node('i',pendingBand?'':label,pendingBand?'chart-band pending':part.x?'chart-band':'chart-band uncertain');
+   if(count&&!pendingBand)band.dataset.trains=String(count);
+   if(count===3&&!pendingBand)triple=true;
    band.style.left=pc(part.start-t);band.style.width=pc(part.duration);track.append(band);
+ }
+ if(available)for(const h of pending){
+   const estimate=h.start>0&&h.end>=h.start?(h.start+h.end)/2:null;
+   const atNow=estimate===null||estimate<=t;
+   const later=estimate!==null&&estimate>=stop;
+   const at=atNow?t:later?stop:estimate;
+   const train=node('span',null,'chart-train'+(atNow?' at-now':later?' at-later':''));
+   train.style.left=pc(at-t);
+   train.setAttribute('aria-hidden','true');
+   train.title=atNow?'Train awaiting an update · not an arrival time':later?'Train timing pending · estimated beyond 30 minutes':'Train timing pending · last estimate around '+fmt(at);
+   track.append(train);
  }
  const mark=available&&arrival!==null&&arrival>=t&&arrival<stop;
  if(mark){
@@ -336,29 +361,39 @@ function drawTimeline(windows,t,arrival,available){
  $('chart-triple-key').classList.toggle('hidden',!triple);
  return overlap;
 }
+const stationName={CNLLY:'Connolly',TARA:'Tara Street',PERSE:'Pearse',GCDK:'Grand Canal Dock',LDWNE:'Lansdowne Road',SMONT:'Sandymount',SIDNY:'Sydney Parade',BTSTN:'Booterstown',BROCK:'Blackrock',SEAPT:'Seapoint',SHILL:'Salthill and Monkstown',DLERY:'Dún Laoghaire'};
 function render(){
  const t=now(),v=travel(),a=v?t+v.minutes*60:null;
  const fresh=!!(snap&&(snap.mode==='demo'||(['live','degraded'].includes(snap.mode)&&t-snap.fetched<120)));
- const limited=!!snap?.crossingConflicts?.[pref.crossing]?.length;
+ const conflicts=new Set(snap?.crossingConflicts?.[pref.crossing]||[]);
+ const limited=conflicts.size>0;
+ const hints=new Map((snap?.timingPending?.[pref.crossing]||[]).map(h=>[h.id,h]));
+ const pending=[...conflicts].map(id=>hints.get(id)||{id});
  const provisional=snap?.mode==='partial'&&t-snap.fetched<120;
  const reconnecting=refreshFailed&&(fresh||provisional);
  const windows=(snap?.windows?.[pref.crossing]||[]).filter(x=>riskEnd(x)>t);
  const nominal=windows.filter(x=>x.end>t).sort((a,b)=>a.start-b.start||a.end-b.end);
  const p=periods(nominal);
  const visible=p.filter(x=>x.start<t+displayHorizon);
- const overlap=drawTimeline(nominal,t,fresh?a:null,fresh||provisional);
+ const available=fresh||provisional;
+ const overlap=drawTimeline(nominal,t,fresh?a:null,available,pending,conflicts);
+ const pendingVisible=available&&limited;
+ const station=conflicts.size===1?stationName[pending[0].station]:'';
+ const awaiting=pending.some(h=>!h.start||!h.end||(h.start+h.end)/2<=t);
+ $('pending-row').classList.toggle('hidden',!pendingVisible);
+ $('pending-text').textContent=pendingVisible?(conflicts.size===1?(awaiting?'1 train awaiting update':'1 train timing pending'):`${conflicts.size} trains timing pending`)+(station?' · last seen at '+station:''):'';
  const hasEstimates=(fresh||provisional)&&visible.length>0;
- const incomplete=hasEstimates&&(limited||provisional);
+ const incomplete=hasEstimates&&provisional&&!limited;
  const unsettled=hasEstimates&&visible.some(x=>x.cycles>1);
  const chartNote=$('chart-note');
- chartNote.textContent=[incomplete?'Some train times are missing.':'',unsettled?(overlap?'Striped estimates have no clear reopening time.':'Some reopening times aren’t known.'):''].filter(Boolean).join(' ');
+ chartNote.textContent=[incomplete?'Feed coverage is limited.':'',unsettled?(overlap?'Striped estimates have no clear reopening time.':'Some reopening times aren’t known.'):''].filter(Boolean).join(' ');
  chartNote.classList.toggle('hidden',!chartNote.textContent);
  const breaks=p.filter(x=>x.breakBefore&&x.cycles===1).map(x=>({start:x.start-x.breakBefore,end:x.start,seconds:x.breakBefore}));
  $('updated').textContent=snap?.fetched?(snap.mode==='demo'?'Example only':`Updated ${Math.max(0,Math.floor(t-snap.fetched))}s ago`):'';
  $('arrival').textContent=v?`Arrive around ${fmt(a)} · ${v.minutes} min`:'';$('arrival').title=v?.basis||'';
  $('arrival').classList.toggle('hidden',!v);
  $('feed').dataset.state=reconnecting||provisional||limited?'partial':snap?.mode||'loading';
- $('feed').textContent=demo?'Demo':reconnecting?'Reconnecting…':provisional||fresh&&limited?'Limited train data':fresh?'Live train data':snap?.mode==='loading'||!snap?'Connecting…':'Train data unavailable';
+ $('feed').textContent=demo?'Demo':reconnecting?'Reconnecting…':provisional?'Limited train data':fresh?'Live train data':snap?.mode==='loading'||!snap?'Connecting…':'Train data unavailable';
  const headline=$('headline'), explain=$('explain'), list=$('windows');
  const say=(value,detail='',warn=false)=>{
    if(headline.textContent!==value)headline.textContent=value;
@@ -375,9 +410,9 @@ function render(){
  }
  if(limited||provisional||reconnecting){
    const next=visible[0];
-   if(v)say('Arrival timing uncertain',hasEstimates?'':reconnecting?'Showing the last update.':'Some train times are missing.',true);
+   if(v)say('Arrival timing uncertain',reconnecting?'Showing the last update.':'',true);
    else if(next)say(next.start<=t?'Delay possible now':`Next estimated delay: ${fmt(next.start)}`,'',true);
-   else say('Timing uncertain',reconnecting?'Showing the last update.':'Some train times are missing.',true);
+   else say('Timing uncertain',reconnecting?'Showing the last update.':'',true);
  }else if(!v){
    const next=visible[0], uncertainNow=windows.some(x=>riskStart(x)<=t&&t<riskEnd(x));
    if(next&&next.cycles>1)say(next.start<=t?'Delay expected now':`Delay expected in ~${mins(next.start-t)} min`,'',true);
