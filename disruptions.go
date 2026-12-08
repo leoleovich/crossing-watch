@@ -87,7 +87,89 @@ func fitReopenings(ws []Window) {
 	}
 }
 
+const pairRecheckSeconds = releaseEstimate + reopeningEstimate + opposingLower
+
+type trainPair [2]string
+
+func pairID(a, b Train) trainPair {
+	if a.ID > b.ID {
+		return trainPair{b.ID, a.ID}
+	}
+	return trainPair{a.ID, b.ID}
+}
+
+// A running two-train estimate should not flip to a short road opening just
+// because one provisional train time moved. Keep the two known IDs together
+// only while their forecast windows still overlap and evidence is incomplete.
+func disruptionContinuity(c Crossing, current []Train, previous []Window, conflicts []string, tracked map[string]*TrackedTrain, now int64) []Window {
+	pending := make(map[string]bool, len(conflicts))
+	for _, id := range conflicts {
+		pending[id] = true
+	}
+	known := make(map[string]Train, len(current))
+	for _, tr := range current {
+		known[tr.ID] = tr
+	}
+	keep := map[trainPair]bool{}
+	for _, w := range previous {
+		if len(w.Trains) != 2 || w.Start > now || now > w.End+30 {
+			continue
+		}
+		first, second := w.Trains[0], w.Trains[1]
+		if first.ID == "" || second.ID == "" || !opposite(first, second) || !(pending[first.ID] || pending[second.ID]) {
+			continue
+		}
+		keep[pairID(first, second)] = true
+
+		// If only the second ETA vanished while the train is reported at an
+		// immediately upstream platform, carry its existing ETA briefly.
+		// Don't slide it forward, extrapolate from a distant station, or keep
+		// a train the tracker no longer considers relevant to this crossing.
+		lead, leadPresent := known[first.ID]
+		_, secondPresent := known[second.ID]
+		if !leadPresent || secondPresent || !pending[second.ID] ||
+			second.ETA < now-30 || second.ETA > now+pairRecheckSeconds ||
+			!opposite(lead, second) || second.ETA <= lead.ETA || second.ETA-lead.ETA > pairRecheckSeconds ||
+			lead.ETA+releaseEstimate+max(0, lead.Uncertainty) <= now ||
+			!reportedAtApproach(tracked[second.ID], c, now) {
+			continue
+		}
+		between := false
+		for _, other := range current {
+			if other.ID != lead.ID && other.ETA >= lead.ETA && other.ETA <= second.ETA {
+				between = true
+				break
+			}
+		}
+		if between {
+			continue
+		}
+		second.Basis = "Last approach estimate · train reported at adjacent station"
+		second.Uncertainty = max(150, second.Uncertainty)
+		current = append(append([]Train(nil), current...), second)
+		known[second.ID] = second
+	}
+	return disruptionsWithPairs(c, current, now, keep)
+}
+
+func reportedAtApproach(x *TrackedTrain, c Crossing, now int64) bool {
+	if x == nil || !x.PositionKnown || x.LastEvent <= 0 || now-x.LastEvent > 150 || x.LastEvent > now {
+		return false
+	}
+	stop, ok := x.latest()
+	km, onRoute := stations[stop.Code]
+	if !ok || !onRoute || stop.Arrival <= 0 || stop.Departure > 0 || stop.Kind == "D" || stop.Kind == "DESTINATION" {
+		return false
+	}
+	gap := c.Km - km
+	return x.Direction == "S" && gap > 0 && gap <= .2 || x.Direction == "N" && gap < 0 && gap >= -.2
+}
+
 func disruptions(c Crossing, trains []Train, now int64) []Window {
+	return disruptionsWithPairs(c, trains, now, nil)
+}
+
+func disruptionsWithPairs(c Crossing, trains []Train, now int64, keep map[trainPair]bool) []Window {
 	// Stable chronological order, including when the input came from a map.
 	ts := append([]Train(nil), trains...)
 	sort.Slice(ts, func(i, j int) bool {
@@ -114,7 +196,14 @@ func disruptions(c Crossing, trains []Train, now int64) []Window {
 			}
 			seen[tr.ID] = true
 		}
-		if len(w) > 0 && canJoin(w[len(w)-1], tr, c) {
+		keepActive := false
+		if len(w) > 0 && len(w[len(w)-1].Trains) == 1 {
+			prev := w[len(w)-1]
+			first := prev.Trains[0]
+			keepActive = keep[pairID(first, tr)] && opposite(first, tr) &&
+				tr.ETA-first.ETA <= pairRecheckSeconds && start <= prev.End
+		}
+		if len(w) > 0 && (canJoin(w[len(w)-1], tr, c) || keepActive) {
 			last := &w[len(w)-1]
 			last.End = max(last.End, end)
 			last.RiskStart = min(last.RiskStart, riskStart)

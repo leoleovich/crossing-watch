@@ -145,3 +145,63 @@ func TestOpposingPairRemainsTogetherAt34ButFitsReopeningAt35(t *testing.T) {
 		t.Fatal(w)
 	}
 }
+
+func TestActiveOpposingPairDoesNotInventBreakFromOneProvisionalShift(t *testing.T) {
+	c := crossings[0]
+	a := Train{ID: "a", ETA: 1100, Direction: "S"}
+	b := Train{ID: "b", ETA: 1103, Direction: "N"}
+	prev := disruptions(c, []Train{a, b}, 1090)
+	b.ETA = 1163
+	got := disruptionContinuity(c, []Train{a, b}, prev, []string{a.ID}, nil, 1095)
+	if len(got) != 1 || got[0].NominalCount != 2 || got[0].End != 1208 || got[0].Trains[1].ETA != 1163 {
+		t.Fatal(got)
+	}
+	split := disruptions(c, []Train{a, b}, 1095)
+	if len(split) != 2 || split[1].EstimatedBreakBefore != 20 {
+		t.Fatal(split)
+	}
+	for _, tc := range []struct {
+		name      string
+		eta, now  int64
+		conflicts []string
+	}{
+		{"reliable times", 1163, 1095, nil},
+		{"no active pair yet", 1163, 950, []string{a.ID}},
+		{"longer spacing", 1176, 1095, []string{a.ID}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b.ETA = tc.eta
+			if got := disruptionContinuity(c, []Train{a, b}, prev, tc.conflicts, nil, tc.now); len(got) != 2 || got[1].EstimatedBreakBefore != 20 {
+				t.Fatal(got)
+			}
+		})
+	}
+}
+
+func TestActivePairKeepsExistingETAWhenSecondWaitsAtAdjacentUpstreamPlatform(t *testing.T) {
+	c := crossings[0] // Lansdowne's station is before the crossing northbound.
+	a := Train{ID: "first", ETA: 1100, Direction: "S", Uncertainty: 150}
+	b := Train{ID: "second", ETA: 1175, Direction: "N"}
+	const n int64 = 1145
+	prior := Window{Start: 965, End: 1220, Trains: []Train{a, b}, NominalCount: 2}
+	q := NewTracker()
+	x := tr(q, "TRAIN", "N", n, Stop{Code: "LDWNE", Order: 1, Arrival: n - 50})
+	x.updateState(n)
+	tracked := map[string]*TrackedTrain{b.ID: x}
+	got := disruptionContinuity(c, []Train{a}, []Window{prior}, []string{b.ID}, tracked, n)
+	if len(got) != 1 || got[0].NominalCount != 2 || got[0].Trains[1].ETA != 1175 {
+		t.Fatal(got)
+	}
+	for _, at := range []int64{n + 30, n + 61} {
+		got = disruptionContinuity(c, []Train{a}, []Window{prior}, []string{b.ID}, tracked, at)
+		if (len(got) > 0 && got[0].NominalCount == 2) != (at <= b.ETA+30) {
+			t.Fatal(at, got)
+		}
+	}
+	x.Stops["LDWNE"] = Stop{Code: "LDWNE", Order: 1, Arrival: n - 50, Departure: n - 30}
+	x.updateState(n)
+	got = disruptionContinuity(c, []Train{a}, []Window{prior}, []string{b.ID}, tracked, n)
+	if len(got) != 1 || got[0].NominalCount != 1 {
+		t.Fatal(got)
+	}
+}

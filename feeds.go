@@ -247,8 +247,16 @@ func (s *Store) poll(ctx context.Context) {
 	t.Stats.MovementRequests = len(candidates)
 	pred, stats := t.predictions(now)
 	windows := map[string][]Window{}
+	s.mu.RLock()
+	previous := s.snap
+	s.mu.RUnlock()
+	canUsePrevious := previous.Fetched > 0 && previous.Mode != "unavailable" && now-previous.Fetched <= snapshotFresh
 	for _, c := range crossings {
-		windows[c.ID] = disruptions(c, pred[c.ID], now)
+		if canUsePrevious && len(good) != 0 && len(t.CrossingConflicts[c.ID]) != 0 {
+			windows[c.ID] = disruptionContinuity(c, pred[c.ID], previous.Windows[c.ID], t.CrossingConflicts[c.ID], t.Trains, now)
+		} else {
+			windows[c.ID] = disruptions(c, pred[c.ID], now)
+		}
 	}
 	mode := feedMode(len(good), stats)
 	sort.Strings(good)
