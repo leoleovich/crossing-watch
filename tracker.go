@@ -274,8 +274,10 @@ func (t *Tracker) ingestDetail(x *TrackedTrain, stops []Stop, now int64) {
 			delete(x.Pending, e.k)
 		}
 		if s.Arrival > 0 && s.Departure > s.Arrival && !x.Learned[s.Code+"/dwell"] {
-			k := x.Direction + "/" + s.Code
-			addSample(t.Dwells, k, s.Departure-s.Arrival)
+			// Origin/destination layovers are not station dwells.
+			if kind := strings.ToUpper(strings.TrimSpace(s.Kind)); kind != "O" && kind != "D" && kind != "DESTINATION" {
+				addSample(t.Dwells, dwellKey(x.Direction, s.Code, kind), s.Departure-s.Arrival)
+			}
 			x.Learned[s.Code+"/dwell"] = true
 		}
 		if i > 0 {
@@ -398,10 +400,12 @@ type Plan struct {
 	QueueBlockedAt    string
 	Uncertainty       int64
 	OrderKnown        bool
+	Chained           bool // stops re-anchored on learned recorded run/dwell (chain.go)
+	anchor            int  // index of the latest confirmed stop, -1 if none
 }
 
 func (t *Tracker) plan(x *TrackedTrain, now int64) *Plan {
-	p := &Plan{X: x, Uncertainty: 60, OrderKnown: x.PositionKnown && now-x.LastEvent <= retention}
+	p := &Plan{X: x, Uncertainty: 60, OrderKnown: x.PositionKnown && now-x.LastEvent <= retention, anchor: -1}
 	if reported, ok := reportedBoardStation(x, now); ok && x.PositionKnown && stations[reported] != x.Position {
 		p.OrderKnown = false
 	}
@@ -468,6 +472,7 @@ func (t *Tracker) plan(x *TrackedTrain, now int64) *Plan {
 			lastIndex = i
 		}
 	}
+	p.anchor = lastIndex
 	// An observed arrival without a departure establishes that a train may
 	// still be held, not when it will leave. Do not shift its ETA forward with
 	// the poll clock. Only a fresh future departure or a coherent next-stop
@@ -475,7 +480,10 @@ func (t *Tracker) plan(x *TrackedTrain, now int64) *Plan {
 	if lastIndex >= 0 && last.Arrival > 0 && last.Departure == 0 &&
 		last.Kind != "D" && last.Kind != "DESTINATION" {
 		f := &p.Stops[lastIndex]
-		if !(f.PublishedD && f.BaseD >= f.A && f.BaseD >= now) {
+		// A published departure in the past is not evidence of a hold: the
+		// published dwell is often 0 s and departures appear ~65 s late. Only
+		// a dwell beyond the learned p90 plus reporting lag is treated as held.
+		if !(f.PublishedD && f.BaseD >= f.A && f.BaseD >= now) && !t.normalDwellInProgress(x, f.Code, last.Arrival, now) {
 			p.Uncertainty = 150
 			p.Unresolved = true
 			if lastIndex+1 < len(p.Stops) {
@@ -515,6 +523,7 @@ func (t *Tracker) plan(x *TrackedTrain, now int64) *Plan {
 	}
 	// Preserve published expectations unless a confirmed movement or overdue
 	// departure contradicts them. Learned medians are fallback values, not floors.
+	// A confirmed current-stop arrival with missing dwell may be repaired separately.
 	for i := range p.Stops {
 		f := &p.Stops[i]
 		if i < lastIndex {
@@ -771,7 +780,7 @@ func boardOnlyCrossing(x *TrackedTrain, c Crossing, now int64, downstreamOfHold 
 	if kind == "" {
 		kind = "Train"
 	}
-	return Train{x.ID, x.Code, x.Direction, kind, eta, 150, basis, false}, true
+	return Train{ID: x.ID, Code: x.Code, Direction: x.Direction, Kind: kind, ETA: eta, Uncertainty: 150, Basis: basis}, true
 }
 
 // A missing service is not proof of a clear crossing. Keep its uncertainty
@@ -877,6 +886,13 @@ func (t *Tracker) predictions(now int64) (map[string][]Train, TrackerStats) {
 	for _, x := range t.Trains {
 		x.updateState(now)
 		if x.State == "departure overdue" {
+			// Overdue against a ~0 s published dwell is normal; only a dwell
+			// beyond the learned p90 plus reporting lag is a hold.
+			if last, ok := x.latest(); ok && last.Departure == 0 && t.normalDwellInProgress(x, last.Code, last.Arrival, now) {
+				x.State = "at station"
+			}
+		}
+		if x.State == "departure overdue" {
 			st.Held++
 		}
 		if x.State == "stale" {
@@ -892,6 +908,13 @@ func (t *Tracker) predictions(now int64) (map[string][]Train, TrackerStats) {
 			continue
 		}
 		ps = append(ps, t.plan(x, now))
+	}
+	// Repair confirmed anchors before checking dependent legs against leaders.
+	for _, p := range ps {
+		t.chainAnchor(p, now)
+	}
+	for _, p := range ps {
+		t.chainForward(p, ps, now)
 	}
 	t.constrain(ps)
 	st.FollowGraphLinked = t.followGraph(ps, now)
@@ -1009,7 +1032,8 @@ func (t *Tracker) predictions(now int64) (map[string][]Train, TrackerStats) {
 					x.LastLocation == a.Code && now >= a.D && now-a.D <= retention &&
 					p.OrderKnown && x.Ahead == "" && !p.Unresolved && !staleConflict[c.ID] {
 					run := t.Runs[a.Code+"/"+b.Code].learnedRun(math.Abs(kb - ka))
-					if run > 0 && a.D+run < arrival && !blockedSegment(ps, p, a, b, a.D+run) {
+					// "<=": chainForward may already have placed the arrival here.
+					if run > 0 && a.D+run <= arrival && !blockedSegment(ps, p, a, b, a.D+run) {
 						arrival = a.D + run
 						movingEstimate = true
 					}
@@ -1034,6 +1058,9 @@ func (t *Tracker) predictions(now int64) (map[string][]Train, TrackerStats) {
 				basis := "Station forecast"
 				if x.LastDetail > 0 && now-x.LastDetail <= detailFresh && !x.DetailEmpty {
 					basis = "Movement-informed forecast"
+				}
+				if p.Chained {
+					basis = "Learned run/dwell from last movement"
 				}
 				if p.Adjusted {
 					basis = "Congestion-adjusted forecast"
@@ -1063,8 +1090,9 @@ func (t *Tracker) predictions(now int64) (map[string][]Train, TrackerStats) {
 				if kind == "" {
 					kind = "Train"
 				}
-				out[c.ID] = append(out[c.ID], Train{x.ID, x.Code, x.Direction, kind, eta, unc, basis,
-					!p.Unresolved && !p.InferredDeparture && passThroughAtCrossing(x, c, now)})
+				out[c.ID] = append(out[c.ID], Train{ID: x.ID, Code: x.Code, Direction: x.Direction, Kind: kind, ETA: eta,
+					Uncertainty: unc, Basis: basis,
+					PassThrough: !p.Unresolved && !p.InferredDeparture && passThroughAtCrossing(x, c, now)})
 				break
 			}
 		}
