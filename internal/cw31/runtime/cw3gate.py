@@ -126,8 +126,10 @@ def live_windows(passages, cx, directions, over=None, clear=None, sigma=None, th
     for t, tid in passages:
         tc = max(t, clear.get(tid, t))
         candidates.append((start.get(tid, t-p["lead"]), tc+p["release"], tid, tc))
+    candidates.sort()
+    by_id = {tid: (s, e, tc) for s, e, tid, tc in candidates}
     out, cur = [], None
-    for s, e, tid, tc in sorted(candidates):
+    for s, e, tid, tc in candidates:
         if cur is None or s-cur[1] >= 20:
             if cur is not None:
                 out.append((cur[0], cur[1], cur[2], cur[5]))
@@ -145,4 +147,17 @@ def live_windows(passages, cx, directions, over=None, clear=None, sigma=None, th
                sigma.get(tid, 5.0) if e >= ce else sg, not supported]
     if cur is not None:
         out.append((cur[0], cur[1], cur[2], cur[5]))
-    return out
+    # A marginal two-train hold can still have a supported point estimate:
+    # the next amber comes no later than the previous fully-open estimate.
+    # This never adds a new gap or changes a boundary, and cannot salvage a
+    # same-direction pair, a long hold, or a chain of three trains.
+    fitted = []
+    for s, e, ids, unsupported in out:
+        if unsupported and len(ids) == 2 and {directions.get(k) for k in ids} == {"N", "S"}:
+            first, second = sorted(ids, key=lambda k: (by_id[k][0], k))
+            s1, e1, clear1 = by_id[first]
+            s2 = by_id[second][0]
+            if s2 <= e1 and clear1 - s1 < p["tmax"]:
+                unsupported = False
+        fitted.append((s, e, ids, unsupported))
+    return fitted

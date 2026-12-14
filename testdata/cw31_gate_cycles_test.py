@@ -20,6 +20,25 @@ class GateCycles(unittest.TestCase):
         self.assertEqual(self.fit([(140, 'a'), (180, 'b')], {'a': 0, 'b': 45}, {'a': 'N', 'b': 'S'}),
                          [(0, 205, ['a', 'b'], False)])
 
+    def test_best_guess_for_marginal_opposing_hold(self):
+        ds = {'a': 'N', 'b': 'S'}
+        p = [(140, 'a'), (300, 'b')]
+        for amber, unavailable in ((164, False), (165, False), (166, True), (184, True), (185, False)):
+            with self.subTest(amber=amber):
+                want = [(0, 325, ['a', 'b'], unavailable)] if amber < 185 else [
+                    (0, 165, ['a'], False), (185, 325, ['b'], False)]
+                self.assertEqual(self.fit(p, {'a': 0, 'b': amber}, ds, theta=.6), want)
+
+    def test_overlap_fallback_does_not_override_long_hold(self):
+        self.assertEqual(self.fit([(230, 'a'), (330, 'b')], {'a': 0, 'b': 245},
+                                  {'a': 'N', 'b': 'S'}, theta=.6),
+                         [(0, 355, ['a', 'b'], True)])
+
+    def test_overlap_fallback_uses_clearance_not_passage(self):
+        self.assertEqual(self.fit([(140, 'a'), (300, 'b')], {'a': 0, 'b': 175},
+                                  {'a': 'N', 'b': 'S'}, theta=.6, clear={'a': 150}),
+                         [(0, 325, ['a', 'b'], False)])
+
     def test_same_direction_and_unknown_class_do_not_merge(self):
         for other in ('N', None):
             with self.subTest(other=other):
