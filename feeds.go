@@ -295,6 +295,7 @@ func (s *Store) poll(ctx context.Context) {
 	diag := diagnostic(snap, t, s.boardStatus, s.currentStatus, started, s.pollSequence)
 	if s.cw31 != nil {
 		snap.ForecastModel = "cw3.1"
+		snap.ValidatedGateCycles = true
 		snap.TimingPending = nil
 		snap.CrossingConflicts = nil
 		routes := map[string][]Stop{}

@@ -27,7 +27,7 @@ function element(tag = '') {
     remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); }
   };
 }
-function render(windows, now, { minutes, mode = 'live', click, select, saved, windowsByCrossing, conflicts, timingPending, page = 'http://localhost/', browser = {}, fetchImpl, plotWidth, recent } = {}) {
+function render(windows, now, { minutes, mode = 'live', click, select, saved, windowsByCrossing, conflicts, timingPending, page = 'http://localhost/', browser = {}, fetchImpl, plotWidth, recent, validatedGateCycles } = {}) {
   const elements = new Map();
   const document = {
     querySelectorAll: () => [],
@@ -42,10 +42,10 @@ function render(windows, now, { minutes, mode = 'live', click, select, saved, wi
     document, URL, URLSearchParams, location: new URL(page), navigator: browser,
     AbortController, setTimeout, clearTimeout, fetch: fetchImpl,
     Date: class extends Date { static now() { return clock.now*1000; } },
-    windows, mode, windowsByCrossing, conflicts, timingPending, recent, fetched: now
+    windows, mode, windowsByCrossing, conflicts, timingPending, recent, validatedGateCycles, fetched: now
   });
   vm.runInContext(methods + `
-    snap={mode, fetched, windows:windowsByCrossing??{serpentine:windows},crossingConflicts:{serpentine:conflicts},timingPending:{serpentine:timingPending},recentClosures:recent?{serpentine:recent}:undefined};
+    snap={mode, fetched, validatedGateCycles, windows:windowsByCrossing??{serpentine:windows},crossingConflicts:{serpentine:conflicts},timingPending:{serpentine:timingPending},recentClosures:recent?{serpentine:recent}:undefined};
     selectUI();
   `, ctx);
   const picker=elements.get('crossing-select');
@@ -603,4 +603,26 @@ test('a 29-second opening keeps its natural gap while a separate zero-gap pair i
   assert.deepEqual(v.bands.map(n=>[n.dataset.trains,n.style.clipPath]),[['1',''],['1',''],['2','']]);
   assert.equal(v.rows.length,3);
   assert.equal(v.bands[1].style.left,637/1800*100+'%');
+});
+
+test('validated gate cycles never turn an incompatible train group into a coloured closure or a blank reopening', () => {
+  const block={...cw31Slot(-20,260,[]), trains:[], candidateTrains:['up','down','third'].map(id=>({id})), nominalCount:0, gateForecastUnavailable:true};
+  const pair=cw31Slot(280,480,['next-up','next-down']);
+  const v=render([block,pair],base,{validatedGateCycles:true,plotWidth:272});
+  assert.equal(v.headline,'No forecast available');
+  assert.equal(v.detail,'');
+  assert.equal(v.rows.length,1);
+  assert.deepEqual(v.counts.map(n=>n.textContent),['2']);
+  assert.ok(v.bands[0].className.includes('no-gate-forecast'));
+  assert.equal(v.bands[0].dataset.trains,undefined);
+  assert.equal(v.bands[0].attributes['aria-label'],'No road forecast for this interval');
+  assert.equal(v.bands[1].dataset.trains,'2');
+});
+
+test('validated gate cycles preserve a real 20-second gap on a narrow phone', () => {
+  const v=render([cw31Slot(-15,45,['A']),cw31Slot(65,268,['B'],20)],base,{validatedGateCycles:true,plotWidth:272});
+  assert.equal(v.rows.length,2);
+  assert.deepEqual(v.bands.map(n=>n.dataset.trains),['1','1']);
+  const seconds=p=>Math.round(Number.parseFloat(p)*18);
+  assert.equal(seconds(v.bands[1].style.left)-seconds(v.bands[0].style.width),20);
 });

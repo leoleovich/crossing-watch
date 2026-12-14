@@ -204,18 +204,33 @@ func validateCW31(v cw31Response, req cw31Request) error {
 		}
 		seen := map[string]bool{}
 		var end int64
-		for _, w := range windows {
-			if w.Start < end || w.Start >= w.End || w.End <= req.Epoch || len(w.Trains) == 0 || w.NominalCount != len(w.Trains) {
+		previousUnavailable := false
+		for i, w := range windows {
+			members := w.Trains
+			validCount := len(members) >= 1 && len(members) <= 2 && w.NominalCount == len(members) && len(w.CandidateTrains) == 0
+			if w.GateForecastUnavailable {
+				members = w.CandidateTrains
+				validCount = len(members) >= 2 && len(w.Trains) == 0 && w.NominalCount == 0 && w.EstimatedBreakBefore == 0
+			}
+			gap := w.Start - end
+			if (i > 0 && gap < 20) || w.Start >= w.End || w.End <= req.Epoch || !validCount ||
+				(w.EstimatedBreakBefore != 0 && (i == 0 || previousUnavailable || gap != w.EstimatedBreakBefore || gap < 20 || gap > 60)) {
 				return fmt.Errorf("invalid cw3.1 window at %s", c.ID)
 			}
-			for _, t := range w.Trains {
+			for _, t := range members {
 				known, ok := byID[t.ID]
 				if seen[t.ID] || !ok || known.Direction != t.Direction {
 					return fmt.Errorf("invalid cw3.1 train at %s", c.ID)
 				}
 				seen[t.ID] = true
 			}
-			end = w.End
+			if !w.GateForecastUnavailable && len(w.Trains) == 2 {
+				a, b := w.Trains[0].Direction, w.Trains[1].Direction
+				if !((a == "N" && b == "S") || (a == "S" && b == "N")) {
+					return fmt.Errorf("invalid cw3.1 cycle direction at %s", c.ID)
+				}
+			}
+			end, previousUnavailable = w.End, w.GateForecastUnavailable
 		}
 	}
 	return nil

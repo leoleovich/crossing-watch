@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const version = "1.0.3"
+const version = "1.0.4"
 const snapshotFresh = 120 // seconds; matches the UI
 
 // Feed observations record transport/parsing results, not confirmed source freshness.
@@ -145,7 +145,13 @@ func diagnostic(s Snapshot, t *Tracker, boards map[string]FeedStatus, current Fe
 	for _, c := range crossings {
 		v := CrossingDiagnostic{ID: c.ID, Name: c.Name, Windows: len(s.Windows[c.ID]), LeadSeconds: c.Lead, ReleaseSeconds: releaseEstimate, UnresolvedTrains: append([]string(nil), s.CrossingConflicts[c.ID]...)}
 		for _, w := range s.Windows[c.ID] {
-			v.MaxTrainsPerCycle = max(v.MaxTrainsPerCycle, len(w.Trains))
+			if w.GateForecastUnavailable {
+				for _, train := range w.CandidateTrains {
+					v.UnresolvedTrains = append(v.UnresolvedTrains, train.ID)
+				}
+			} else {
+				v.MaxTrainsPerCycle = max(v.MaxTrainsPerCycle, len(w.Trains))
+			}
 		}
 		d.Crossings = append(d.Crossings, v)
 	}

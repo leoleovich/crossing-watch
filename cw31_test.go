@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"os/exec"
 	"testing"
 	"time"
 )
@@ -71,5 +72,50 @@ func TestCW31ValidationRejectsInvalidPayload(t *testing.T) {
 	in.Available = false
 	if validateCW31(cw31Response{Available: true, Windows: w}, in) == nil {
 		t.Fatal("outage masked")
+	}
+}
+
+func TestCW31CycleContract(t *testing.T) {
+	n := time.Now().Unix()
+	in := cw31Request{Epoch: n, Available: true, Trains: []TrainDiagnostic{
+		{ID: "one", Direction: "N"}, {ID: "two", Direction: "S"}, {ID: "three", Direction: "N"},
+	}}
+	ws := map[string][]Window{}
+	for _, c := range crossings {
+		ws[c.ID] = nil
+	}
+	out := cw31Response{Available: true, Windows: ws}
+	one := Train{ID: "one", Direction: "N"}
+	two := Train{ID: "two", Direction: "S"}
+	three := Train{ID: "three", Direction: "N"}
+	win := func(a, b int64, trains ...Train) Window {
+		return Window{Start: n + a, End: n + b, NominalCount: len(trains), Trains: trains}
+	}
+	for _, tc := range []struct {
+		name    string
+		windows []Window
+		valid   bool
+	}{
+		{"opposing", []Window{win(0, 100, one, two)}, true},
+		{"same direction", []Window{win(0, 100, one, three)}, false},
+		{"triple", []Window{win(0, 100, one, two, three)}, false},
+		{"touching", []Window{win(0, 100, one, two), win(100, 200, three)}, false},
+		{"19 second gap", []Window{win(0, 100, one, two), win(119, 200, three)}, false},
+		{"20 second gap", []Window{win(0, 100, one, two), win(120, 200, three)}, true},
+		{"unavailable retains members", []Window{{Start: n, End: n + 100, GateForecastUnavailable: true, CandidateTrains: []Train{one, two, three}}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ws["serpentine"] = tc.windows
+			if err := validateCW31(out, in); (err == nil) != tc.valid {
+				t.Fatalf("valid=%v with error %v", tc.valid, err)
+			}
+		})
+	}
+}
+
+func TestCW31PhysicalCycleRegressions(t *testing.T) {
+	out, err := exec.Command("python3", "-IB", "testdata/cw31_gate_cycles_test.py").CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
 	}
 }

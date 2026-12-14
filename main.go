@@ -84,13 +84,15 @@ type Train struct {
 	PassThrough bool   `json:"passThrough,omitempty"`
 }
 type Window struct {
-	Start                int64   `json:"start"`
-	End                  int64   `json:"end"`
-	Trains               []Train `json:"trains"`
-	NominalCount         int     `json:"nominalCount"`
-	RiskStart            int64   `json:"riskStart"`
-	RiskEnd              int64   `json:"riskEnd"`
-	EstimatedBreakBefore int64   `json:"estimatedBreakBefore,omitempty"`
+	Start                   int64   `json:"start"`
+	End                     int64   `json:"end"`
+	Trains                  []Train `json:"trains"`
+	NominalCount            int     `json:"nominalCount"`
+	RiskStart               int64   `json:"riskStart"`
+	RiskEnd                 int64   `json:"riskEnd"`
+	EstimatedBreakBefore    int64   `json:"estimatedBreakBefore,omitempty"`
+	GateForecastUnavailable bool    `json:"gateForecastUnavailable,omitempty"`
+	CandidateTrains         []Train `json:"candidateTrains,omitempty"`
 }
 type TimingHint struct {
 	ID      string `json:"id"`
@@ -99,19 +101,20 @@ type TimingHint struct {
 	Station string `json:"station,omitempty"`
 }
 type Snapshot struct {
-	ForecastModel     string                     `json:"forecastModel,omitempty"`
-	RecentClosures    map[string]closureEstimate `json:"recentClosures,omitempty"`
-	Fetched           int64                      `json:"fetched"`
-	Mode              string                     `json:"mode"`
-	Boards            []string                   `json:"boards"`
-	Errors            []string                   `json:"errors"`
-	Crossings         []Crossing                 `json:"crossings"`
-	Windows           map[string][]Window        `json:"windows"`
-	Stats             TrackerStats               `json:"tracker"`
-	Version           string                     `json:"version,omitempty"`
-	CrossingConflicts map[string][]string        `json:"crossingConflicts,omitempty"`
-	TimingPending     map[string][]TimingHint    `json:"timingPending,omitempty"`
-	Reasons           []Reason                   `json:"reasons,omitempty"`
+	ForecastModel       string                     `json:"forecastModel,omitempty"`
+	ValidatedGateCycles bool                       `json:"validatedGateCycles,omitempty"`
+	RecentClosures      map[string]closureEstimate `json:"recentClosures,omitempty"`
+	Fetched             int64                      `json:"fetched"`
+	Mode                string                     `json:"mode"`
+	Boards              []string                   `json:"boards"`
+	Errors              []string                   `json:"errors"`
+	Crossings           []Crossing                 `json:"crossings"`
+	Windows             map[string][]Window        `json:"windows"`
+	Stats               TrackerStats               `json:"tracker"`
+	Version             string                     `json:"version,omitempty"`
+	CrossingConflicts   map[string][]string        `json:"crossingConflicts,omitempty"`
+	TimingPending       map[string][]TimingHint    `json:"timingPending,omitempty"`
+	Reasons             []Reason                   `json:"reasons,omitempty"`
 }
 
 func clock(s string, ref time.Time) int64 {

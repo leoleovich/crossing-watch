@@ -88,7 +88,7 @@ func (c *closureReports) forecast(s *Snapshot, n int64) {
 	if (s.Mode == "live" || s.Mode == "partial" || s.Mode == "degraded") && s.Fetched > 0 && n-s.Fetched < 120 {
 		for crossing, ws := range s.Windows {
 			for i, w := range ws {
-				if w.Start >= w.End || w.Start > n+300 || w.End < n-reportDisplayAge || len(w.Trains) == 0 {
+				if w.GateForecastUnavailable || w.Start >= w.End || w.Start > n+300 || w.End < n-reportDisplayAge || len(w.Trains) == 0 {
 					continue
 				}
 				overlap := false

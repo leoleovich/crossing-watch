@@ -38,7 +38,8 @@ def visible_passage(R, tid, cx, av):
 
 
 class GateForecaster:
-    def __init__(self, D, over=None, theta=0.5, head_scale=1.0):
+    def __init__(self, D, over=None, theta=0.5, head_scale=1.0, enforce_cycles=False):
+        self.enforce_cycles = enforce_cycles
         self.D, self.over, self.theta, self.head_scale = D, over, theta, head_scale
         self.cache = {}
 
@@ -89,6 +90,11 @@ class GateForecaster:
                         a = f2.get(("LDWNE", "A"), [None])[0]
                     if a:
                         clear[tid] = a + cw3gate.LONG_S_LANSDOWNE
-            res[cx] = cw3gate.windows(ps, cx, self.over, clear=clear, sigma=sig, theta=self.theta, start=start)
+            if self.enforce_cycles:
+                directions = {tid: (R["meta"].get(tid) or {}).get("direction") for _, tid in ps}
+                res[cx] = cw3gate.live_windows(ps, cx, directions, self.over, clear=clear,
+                                               sigma=sig, theta=self.theta, start=start)
+            else:
+                res[cx] = cw3gate.windows(ps, cx, self.over, clear=clear, sigma=sig, theta=self.theta, start=start)
         self.cache[n] = res
         return res

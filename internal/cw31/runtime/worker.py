@@ -117,14 +117,14 @@ class Service:
         # Pass the same forecast to the original barrier code, including its headway corrections.
         D.issue_forecast = lambda issue, **kwargs: forecast
         try:
-            raw = GateForecaster(D, over=self.over, theta=self.theta).at(n)
+            raw = GateForecaster(D, over=self.over, theta=self.theta, enforce_cycles=True).at(n)
         finally:
             del D.issue_forecast
         byid = {t["id"]: t for t in trains}
         result = {}
         for cx, windows in raw.items():
             items = []
-            for a, b, ids in windows:
+            for a, b, ids, unsupported in windows:
                 if not math.isfinite(a) or not math.isfinite(b) or b <= n or a >= n+3600:
                     continue
                 members = []
@@ -145,8 +145,17 @@ class Service:
                 if items and items[-1]["end"] > aa:
                     raise ValueError("overlapping barrier intervals")
                 gap = aa-items[-1]["end"] if items else 0
-                items.append(dict(start=aa, end=bb, riskStart=aa, riskEnd=bb, trains=members,
-                                  nominalCount=len(members), estimatedBreakBefore=gap if 0 < gap <= 60 else 0))
+                item = dict(start=aa, end=bb, riskStart=aa, riskEnd=bb, trains=members,
+                            nominalCount=len(members), estimatedBreakBefore=gap if 20 <= gap <= 60 else 0)
+                if unsupported:
+                    item["gateForecastUnavailable"] = True
+                    item["nominalCount"] = 0
+                    item["candidateTrains"] = members
+                    item["trains"] = []
+                    item["estimatedBreakBefore"] = 0
+                elif items and items[-1].get("gateForecastUnavailable"):
+                    item["estimatedBreakBefore"] = 0
+                items.append(item)
             result[cx] = items
         return dict(epoch=epoch, available=True, windows=result)
 

@@ -81,6 +81,10 @@ label, .group-label { display: block; margin-bottom: 7px; }
   box-sizing: border-box; background: var(--paper);
   border: 1px solid var(--sub); border-radius: 2px;
 }
+.chart-band.no-gate-forecast {
+  background: repeating-linear-gradient(135deg, var(--line) 0 2px, var(--paper) 2px 6px);
+  border: 0; border-radius: 0;
+}
 .chart-count.overlap { color: var(--fg); }
 .chart-ticks, .chart-key { display: flex; gap: 4px 10px; color: var(--sub); font-size: .7rem; }
 /* The middle labels sit at the exact same fractions as the forecast scale. */
@@ -226,7 +230,7 @@ a { color: var(--accent); }
     </section>
   </div>
   <footer class="footer">
-    <div class="footer-links"><span>v1.0.3</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a></div>
+    <div class="footer-links"><span>v1.0.4</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a></div>
   </footer>
 </main>
 <script>
@@ -291,7 +295,13 @@ function trainCount(x){
  const n=Array.isArray(x.trains)?x.trains.length:x.nominalCount;
  return n===1||n===2||n===3?n:0;
 }
-function periods(w){
+function periods(w, modelOwnsCycles=false){
+ if(modelOwnsCycles)return [...w].sort((a,b)=>a.start-b.start).map(x=>{
+   const noGateForecast=!!x.gateForecastUnavailable;
+   const ids=new Set(((noGateForecast?x.candidateTrains:x.trains)||[]).map(tr=>tr.id).filter(Boolean));
+   return {start:x.start,end:x.end,cycles:1,trainCount:trainCount(x),breakBefore:x.estimatedBreakBefore||0,
+     known:ids.size>0,ids,noGateForecast};
+ });
  const out=[];
  for(const x of [...w].sort((a,b)=>a.start-b.start)){
    const p=out.at(-1), ids=(x.trains||[]).map(tr=>tr.id);
@@ -311,7 +321,7 @@ function periods(w){
  return out;
 }
 function periodCount(p){
- return p.known?p.ids.size:p.cycles===1?p.trainCount:0;
+ return p.noGateForecast?0:p.known?p.ids.size:p.cycles===1?p.trainCount:0;
 }
 // Use the same periods as the list. An outlined group conveys overlapping
 // predictions, not a confirmed uninterrupted closure. Real gaps stay blank.
@@ -334,18 +344,19 @@ function drawTimeline(periods,t,available){
  if(available)for(const [i,p] of periods.entries()){
    const start=Math.max(t,p.start),end=Math.min(stop,p.end),duration=end-start;
    if(duration<=0)continue;
-   const conflict=p.cycles>1,count=periodCount(p);
+   const conflict=p.cycles>1||p.noGateForecast,count=periodCount(p);
    // Stable train IDs survive polling revisions. Anonymous demo/fallback
    // bars are stable for the lifetime of their original timestamps.
    const identity=p.known?JSON.stringify([...p.ids].sort()):p.start+':'+p.end;
-   const prefix=JSON.stringify([identity,conflict,count]);
+   const prefix=JSON.stringify([identity,conflict,count,!!p.noGateForecast]);
    const occurrence=keys.get(prefix)||0;
    keys.set(prefix,occurrence+1);
    const id=prefix+':'+occurrence;
    seen.add(id);
    let plot=plottedPeriods.get(id);
    if(!plot){
-     const band=node('i',null,conflict?'chart-band overlap':'chart-band');
+     const band=node('i',null,p.noGateForecast?'chart-band overlap no-gate-forecast':conflict?'chart-band overlap':'chart-band');
+     if(p.noGateForecast)band.setAttribute('aria-label','No road forecast for this interval');
      if(!conflict&&count)band.dataset.trains=String(count);
      const label=count?node('b',String(count),'chart-count'):null;
      if(label)label.setAttribute('aria-hidden','true');
@@ -445,7 +456,7 @@ $('report-form').onsubmit=async ev=>{
 // bounds; leave actual timestamps and any explicit predicted break alone.
 function revisedDelayStillPossible(previous,windows,crossing,t){
  if(!previous||t-previous.fetched>120||t<previous.fetched)return false;
- const active=previous.windows?.[crossing]||[];
+ const active=(previous.windows?.[crossing]||[]).filter(x=>!x.gateForecastUnavailable);
  return windows.some(w=>{
    if(w.start<=t||w.start-t>120||riskStart(w)>t||w.estimatedBreakBefore&&t>=w.start-w.estimatedBreakBefore)return false;
    const ids=new Set((w.trains||[]).map(x=>x.id).filter(Boolean));
@@ -462,8 +473,9 @@ function render(){
  const provisional=cached||(snap?.mode==='partial'&&t-snap.fetched<120);
  const reconnecting=refreshFailed&&(fresh||provisional);
  const windows=(snap?.windows?.[pref.crossing]||[]).filter(x=>riskEnd(x)>t);
- const revisionNow=fresh&&revisedDelayStillPossible(previousLive,windows,pref.crossing,t);
- const p=periods(snap?.windows?.[pref.crossing]||[]).filter(x=>x.end>t);
+ const modelOwnsCycles=snap?.validatedGateCycles===true;
+ const revisionNow=fresh&&revisedDelayStillPossible(previousLive,windows.filter(x=>!x.gateForecastUnavailable),pref.crossing,t);
+ const p=periods(snap?.windows?.[pref.crossing]||[],modelOwnsCycles).filter(x=>x.end>t);
  const visible=p.filter(x=>x.start<t+displayHorizon);
  const available=fresh||provisional;
  drawTimeline(visible,t,available);
@@ -483,7 +495,9 @@ function render(){
      return;
    }
  }
- if(limited||provisional||reconnecting){
+ if(visible[0]?.noGateForecast){
+   say('No forecast available');
+ }else if(limited||provisional||reconnecting){
    const next=visible[0];
    if(next)say(next.start<=t||revisionNow?'Delay possible now':`Next estimated delay: ${fmt(next.start)}`,'');
    else say('No forecast available');
@@ -501,6 +515,7 @@ function render(){
    return;
  }
  for(const x of visible){
+   if(x.noGateForecast)continue;
    const line=node('div','','window');
    const label=x.cycles>1?`Around ${fmt(x.start)}`:`${fmt(x.start)} – ${fmt(x.end)}`;
    const row=node('div','','row');row.append(node('span',label));

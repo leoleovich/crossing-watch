@@ -111,3 +111,38 @@ def gate_clear(R, labels, ldwne_arr=None):
         if a:
             out[tid] = a + LONG_S_LANSDOWNE
     return out
+
+
+def live_windows(passages, cx, directions, over=None, clear=None, sigma=None, theta=0.5, start=None):
+    """Fit road cycles without clipping a split or inventing a reopening.
+
+    The fourth output field marks unsupported road state, not a closure.
+    Such a span retains all the candidate trains. An unknown service class
+    cannot establish a documented exception to the one-per-direction rule.
+    """
+    p = par(cx, over)
+    clear, sigma, start = clear or {}, sigma or {}, start or {}
+    candidates = []
+    for t, tid in passages:
+        tc = max(t, clear.get(tid, t))
+        candidates.append((start.get(tid, t-p["lead"]), tc+p["release"], tid, tc))
+    out, cur = [], None
+    for s, e, tid, tc in sorted(candidates):
+        if cur is None or s-cur[1] >= 20:
+            if cur is not None:
+                out.append((cur[0], cur[1], cur[2], cur[5]))
+            cur = [s, e, [tid], tc, sigma.get(tid, 5.0), False]
+            continue
+        cs, ce, ids, last_clear, sg, unsupported = cur
+        sd = math.hypot(sg, sigma.get(tid, 5.0))
+        pj = _phi((ce + p["gap"] - s) / sd) if sd > 0 else float(s < ce + p["gap"])
+        opposite = len(ids) == 1 and {directions.get(ids[0]), directions.get(tid)} == {"N", "S"}
+        # A clipped boundary isn't a reopening. Nor is it evidence that an
+        # ineligible group remains continuously closed. Don't move a train
+        # or pad the gap to make otherwise incompatible timings fit.
+        supported = not unsupported and opposite and pj >= theta and last_clear-cs < p["tmax"]
+        cur = [cs, max(ce, e), ids+[tid], max(last_clear, tc),
+               sigma.get(tid, 5.0) if e >= ce else sg, not supported]
+    if cur is not None:
+        out.append((cur[0], cur[1], cur[2], cur[5]))
+    return out
