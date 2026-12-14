@@ -1,12 +1,12 @@
 # Crossing Watch: barrier forecast design and acceptance criteria
 
-**Current production:** v1.0.4, verified 14 December 2026. This is the single design reference for Lansdowne Road, Serpentine Avenue, Sandymount Avenue, Sydney Parade Avenue and Merrion Gates. The requirements apply to future changes too; the section below distinguishes what is deployed from what still needs work. Crossing Watch estimates road delays; it neither observes nor controls barriers or signals.
+**Current design:** v1.0.5. This is the single design reference for Lansdowne Road, Serpentine Avenue, Sandymount Avenue, Sydney Parade Avenue and Merrion Gates. The requirements apply to future changes too; the section below distinguishes what is deployed from what still needs work. Crossing Watch estimates road delays; it neither observes nor controls barriers or signals.
 
 ## How the live app decides: 2 or 1+1
 
 1. **Estimate two road events.** For the current cycle, estimate the time the last train clears plus a crossing-specific release allowance (the app's proxy for fully open, lights off). For the next train, estimate the first amber using its crossing-specific approach trigger where available, or its predicted passage minus a crossing-specific approach lead. Neither event is a live measurement of the gates.
 2. **Subtract:** predicted next first amber minus predicted previous fully open. If the result is **20 seconds or more**, show **1+1** with the actual predicted gap. Do not round that gap into a join or pad it to a fixed duration. There is **no 20-second or 60-second threshold on the gap between train passages**. Two trains passing a minute apart can still be in the same closure.
-3. **If less than 20 seconds, don't show an opening.** Show **one purple 2-train block** only for an opposing pair that passes the continuity check (using the trigger and release estimates, timing spread and the current cycle duration). If neither a separate cycle nor a continuous one is supported, leave the road forecast unavailable for that span. Keep all contributing train IDs in the forecast data, separately from closure counts. The chart and list do not join windows themselves.
+3. **If less than 20 seconds, don't show an opening.** Show **one purple 2-train block** only for an opposing pair that passes the continuity check (using the trigger and release estimates, timing spread and the current cycle duration). If neither a separate cycle nor a continuous one is supported, leave the road forecast unavailable for that span. Keep all contributing train IDs in the forecast data, separately from closure counts. The chart and list do not join windows themselves. The public timeline and list end before the first interval with no gate forecast; the time scale shows the actual covered range. If no range is supported, omit the timeline instead of showing an empty road. Do not draw uncertainty stripes, warning chips, question marks, or speculative train bars. Improve the estimates upstream; never convert missing road-state evidence to open or closed just to fill the chart.
 
 | Synthetic example | Predicted first reopen | Predicted next amber | Result |
 | --- | ---: | ---: | --- |
@@ -14,7 +14,7 @@
 | Opposing pair with a short opening | +180 s | +203 s | 1+1 with a 23-second opening |
 | Incompatible same-direction forecasts | +180 s | +193 s | No road-state claim for that span; both trains retained |
 
-**Limits in v1.0.4:** The live model does not publish three-train cycles. The documented long-distance exception is a requirement for a future, independently validated capability, not a feature currently enabled. The cycle check does not repair underlying passage ETA errors. It withholds a road prediction when the inputs cannot support a feasible sequence. A missing feed is not a forecast of an open road.
+**Current limits:** The gate model does not publish three-train cycles. The documented long-distance exception is a requirement for a future, independently validated capability, not a feature currently enabled. The cycle check does not repair underlying passage ETA errors. It withholds a road prediction when the inputs cannot support a feasible sequence. A missing feed is not a forecast of an open road.
 
 ## What Irish Rail published
 
