@@ -156,6 +156,7 @@ func (f *cw31Worker) exchange(ctx context.Context, payload []byte) (cw31Response
 }
 
 func (f *cw31Worker) predict(ctx context.Context, request cw31Request) (cw31Response, error) {
+	request = cw31FilterCurrentOnlyGhosts(request)
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if f.cmd == nil {
