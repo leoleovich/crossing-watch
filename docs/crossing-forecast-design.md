@@ -1,6 +1,20 @@
 # Crossing Watch: barrier forecast design and acceptance criteria
 
-**Status:** Design contract, 14 December 2026. This document states what a release must do; it is not a claim that v1.0.3 already does it. Applies to Lansdowne Road, Serpentine Avenue, Sandymount Avenue, Sydney Parade Avenue and Merrion Gates. Crossing Watch predicts road delays from train data; it neither observes nor controls railway barriers or signals. The road lights and barriers always take precedence.
+**Current production:** v1.0.4, verified 14 December 2026. This is the single design reference for Lansdowne Road, Serpentine Avenue, Sandymount Avenue, Sydney Parade Avenue and Merrion Gates. The requirements apply to future changes too; the section below distinguishes what is deployed from what still needs work. Crossing Watch estimates road delays; it neither observes nor controls barriers or signals.
+
+## How the live app decides: 2 or 1+1
+
+1. **Estimate two road events.** For the current cycle, estimate the time the last train clears plus a crossing-specific release allowance (the app's proxy for fully open, lights off). For the next train, estimate the first amber using its crossing-specific approach trigger where available, or its predicted passage minus a crossing-specific approach lead. Neither event is a live measurement of the gates.
+2. **Subtract:** predicted next first amber minus predicted previous fully open. If the result is **20 seconds or more**, show **1+1** with the actual predicted gap. Do not round that gap into a join or pad it to a fixed duration. There is **no 20-second or 60-second threshold on the gap between train passages**. Two trains passing a minute apart can still be in the same closure.
+3. **If less than 20 seconds, don't show an opening.** Show **one purple 2-train block** only for an opposing pair that passes the continuity check (using the trigger and release estimates, timing spread and the current cycle duration). If neither a separate cycle nor a continuous one is supported, leave the road forecast unavailable for that span. Keep all contributing train IDs in the forecast data, separately from closure counts. The chart and list do not join windows themselves.
+
+| Synthetic example | Predicted first reopen | Predicted next amber | Result |
+| --- | ---: | ---: | --- |
+| Opposing pair with supported continuity | +180 s | +115 s | One 2-train closure, no gap, even if passages are more than a minute apart |
+| Opposing pair with a short opening | +180 s | +203 s | 1+1 with a 23-second opening |
+| Incompatible same-direction forecasts | +180 s | +193 s | No road-state claim for that span; both trains retained |
+
+**Limits in v1.0.4:** The live model does not publish three-train cycles. The documented long-distance exception is a requirement for a future, independently validated capability, not a feature currently enabled. The cycle check does not repair underlying passage ETA errors. It withholds a road prediction when the inputs cannot support a feasible sequence. A missing feed is not a forecast of an open road.
 
 ## What Irish Rail published
 
@@ -50,4 +64,4 @@ Use the [README geometry](../README.md#track-positions) for current along-track 
 - **Synthetic regression for clipped cycles:** use invented train IDs and elapsed times. Cycle A contains a southbound and northbound DART, and ends at +240 s. Cycle B contains a second southbound DART; its unconstrained start overlaps cycle A and output clipping makes its start +240 s. At neither API nor chart is the touching boundary evidence for one three-DART cycle. Fit a separate cycle with opening at least 20 seconds if the train timings support it; otherwise mark the group unresolved without asserting an open interval. Keep all three train IDs. Add positive controls where one valid two-train closure really is continuous, and where a 20-second gap survives chart rendering.
 - **Do not ship shortcuts:** Preserve negative tests for a hard cap, arbitrary gap padding, fixed offsets and smoothing that hides real forecast changes. A wider closed window that reduces false opens by hiding genuine reopenings is not an improvement. Keep train-timing candidates separate from release approval for gate membership and road-state changes.
 
-**Implementation landmarks (v1.0.3):** `internal/cw31/runtime/cw3gate.py` and `live_gate.py` compute gate windows; `worker.py` and `cw31.go` adapt them; `index.html` renders chart/list periods. The narrow position-only ghost guard does not change grouping. The older 60-second separation heuristic is not an Irish Rail design rule and does not replace CW-03.
+**Current implementation:** `internal/cw31/runtime/cw3gate.py` (`live_windows`) and `live_gate.py` fit gate cycles; `worker.py` and `cw31.go` validate and serve them. Unavailable spans use `gateForecastUnavailable` with `candidateTrains`, not a closure train count. `index.html` draws the model's validated cycles. The default cw3.1 model uses public rail movements and a bundled movement-history seed; no private observations or app captures are embedded.

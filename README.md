@@ -11,9 +11,7 @@ The app estimates delays from public Irish Rail passenger-train data. It does **
 
 Choose a crossing to see estimated road delays for the next 30 minutes. **Share** sends only the app’s public address.
 
-The [crossing forecast design](docs/crossing-forecast-design.md) documents Irish Rail’s published operating description, the 20-second reopening rule, how to handle multiple trains, and the tests required before changing predictions. It separates design requirements from known limitations in the live model.
-
-On a brief feed interruption, the live poll retries sooner and the app can show a last known forecast for up to five minutes from its original issue time. It is labelled **Last forecast**; expired estimates disappear and are not extended as if new train data had arrived.
+The [crossing forecast design](docs/crossing-forecast-design.md) is the single reference for the live forecasting rules and release checks.
 
 ## Track positions
 
@@ -29,7 +27,7 @@ The model measures along the [NTA Irish Rail GTFS](https://data.gov.ie/dataset/n
 
 ## Run locally
 
-Requirements: Go 1.23 or newer. Node.js 24 is used by the UI regression tests.
+Requirements: Go 1.23 or newer and Python 3 with standard-library LZMA support (included in the Docker image). Node.js 24 is used by the UI regression tests.
 
 ```sh
 go run .
@@ -46,9 +44,7 @@ node --test testdata/barrier-ui.test.cjs
 CGO_ENABLED=0 go build -trimpath -o crossing-watch .
 ```
 
-The test suite uses synthetic train observations; CI does not need the live feed or secrets. After an observed train departure, the crossing estimator can use a consistent directional history where the feed does not indicate a conflict or hold. An overdue departure alone does not move the forecast forward with the clock. The app revises timing when observations or usable station predictions change. Gate reopening remains an estimate, not an observed state. CI runs on `main` and tests and builds only.
-
-For a field replay, compare the last forecast actually issued before an observation, and the forecasts available 5 and 10 minutes earlier. Score closing time, reopening time, train count, and any predicted gap separately. Use the crossing where the observer stood, not the one selected on their phone. An Irish Rail movement can check the estimated train passage, but measured gate times are needed to check the closure itself. Missing observations or outages don’t count as a match. Keep field captures private.
+The test suite uses synthetic train observations; CI does not need the live feed or secrets. See the [design verification criteria](docs/crossing-forecast-design.md#release-verification) for field replay and gate scoring.
 
 ## Deploy on Linux
 
@@ -109,20 +105,3 @@ Fetch the anonymous timing observations from the existing `/api/debug?view=bundl
 The app now saves only the chosen crossing on the device. It does not use any former saved trip locations. A submitted report records the crossing, prediction times and observed times, not names, device location or IP addresses. Ordinary hosting access logs are separate from submitted reports.
 
 The source excludes server-specific configuration, credentials, and production captures. Keep real diagnostics outside the checkout. Public diagnostic endpoints are intended for development; limit or block them at your reverse proxy if you do not want to expose feed internals to clients.
-
-### Forecast model in v1.0.0
-
-The default cw3.1 forecast runs in a bundled, local Python 3 worker. It uses
-the public Irish Rail movement feed, recent analogue journeys, and the same
-station-event and grouping rules as the frozen cw3.1 candidate. The history
-seed is a compact numerical representation of public train-movement records
-through December 12, 2026; it contains no user reports or app captures. The
-worker supplements schedules with the current published train route from the
-existing movement request. It does not record forecasts or download data.
-
-Install Python 3 with standard-library LZMA support (included in the Docker
-image) before upgrading a standalone install. A failed worker cannot publish
-an empty road forecast; unavailable data stays unavailable until a new
-forecast succeeds. To switch back to the previous model before restarting,
-set CW_FORECAST_MODEL=legacy. Predictions estimate delays, not live gate
-state. Short reopenings remain the hardest cases.
