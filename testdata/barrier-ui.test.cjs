@@ -554,29 +554,53 @@ test('native time pickers stay inside their columns and stack on narrow phones',
   assert.equal((html.match(/<input id="report-(?:close|reopen)" type="time" required>/g)||[]).length,2);
 });
 
-test('touching cw3.1 estimates keep their separate counts without inventing a reopening', () => {
-  const slot=(s,e,ids)=>({...windowAt(s,e,e),riskStart:base+s,trains:ids.map(id=>({id}))});
-  const first=slot(-15,45,['E238','E829','E120']), next=slot(45,268,['P662']);
+const cw31Slot=(s,e,ids,estimatedBreakBefore=0)=>({...windowAt(s,e,e),
+  riskStart:base+s,trains:ids.map(id=>({id})),estimatedBreakBefore});
+
+test('touching cw3.1 windows show one purple two-train closure, without a divider', () => {
+  const first=cw31Slot(-15,45,['A']), next=cw31Slot(45,268,['B']);
   const v=render([first,next],base);
-  const fmt=t=>vm.runInContext('fmt('+t+')',v.ctx);
-  assert.equal(v.rows.length,2);
-  assert.deepEqual(v.counts.map(n=>n.textContent),['3','1']);
-  assert.deepEqual(v.bands.map(n=>[n.className,n.dataset.trains,n.dataset.adjacent]),[
-    ['chart-band','3','false'],['chart-band','1','true']
+  assert.equal(v.rows.length,1);
+  assert.deepEqual(v.counts.map(n=>n.textContent),['2']);
+  assert.deepEqual(v.bands.map(n=>[n.className,n.dataset.trains,n.style.clipPath]),[
+    ['chart-band','2','']
   ]);
-  assert.match(v.listed,/3 trains.*1 train/);
-  assert.doesNotMatch(v.listed,/Around|trains expected|4 trains/);
-  assert.equal(v.bands[1].style.left,45/1800*100+'%');
-  assert.equal(v.detail,'Estimated until '+fmt(next.end)+'.');
+  assert.match(html,/\.chart-band\[data-trains="2"\][^}]*background: var\(--pair-band\)/);
+  assert.match(v.listed,/2 trains/);
+  assert.doesNotMatch(v.listed,/Around|trains expected/);
+  assert.equal(v.detail,'Estimated until '+vm.runInContext('fmt('+next.end+')',v.ctx)+'.');
   const atBoundary=render([first,next],base+45);
   assert.equal(atBoundary.headline,'Delay expected now');
-  assert.deepEqual(atBoundary.counts.map(n=>n.textContent),['1']);
+  assert.deepEqual(atBoundary.counts.map(n=>n.textContent),['2']);
+});
+
+test('touching windows count unique trains across the complete chain', () => {
+  const windows=[cw31Slot(20,40,['A','B']),cw31Slot(40,90,['A']),cw31Slot(90,180,['C'])];
+  const v=render(windows,base);
+  assert.equal(v.rows.length,1);
+  assert.deepEqual(v.bands.map(n=>n.dataset.trains),['3']);
+  assert.match(v.listed,/3 trains/);
+  const four=render([...windows,cw31Slot(180,240,['D'])],base);
+  assert.deepEqual(four.counts.map(n=>n.textContent),['4']);
+  assert.match(four.listed,/4 trains/);
 });
 
 test('a positive gap stays open in the forecast instead of extending the current closure', () => {
-  const first=windowAt(-15,45,45), next=windowAt(46,268,268);
-  const v=render([first,next],base);
+  const first=cw31Slot(-15,45,['A']), next=cw31Slot(46,268,['B'],1);
+  const v=render([first,next],base,{plotWidth:300});
   assert.equal(v.rows.length,2);
-  assert.equal(v.bands[1].dataset.adjacent,'false');
+  assert.deepEqual(v.bands.map(n=>n.dataset.trains),['1','1']);
+  assert.match(v.bands[0].style.clipPath,/inset\(0 [1-9]/);
+  assert.match(v.bands[1].style.clipPath,/[1-9]\d*(?:\.\d+)?px\)$/);
+  assert.equal(v.bands[1].style.left,46/1800*100+'%');
   assert.equal(v.detail,'Estimated until '+vm.runInContext('fmt('+first.end+')',v.ctx)+'.');
+  assert.equal(render([first,next],base+45).headline,'Short break estimated');
+});
+
+test('a 29-second opening keeps its natural gap while a separate zero-gap pair is purple', () => {
+  const v=render([cw31Slot(453,608,['A']),cw31Slot(637,808,['B'],29),
+    cw31Slot(1051,1210,['C']),cw31Slot(1210,1336,['D'])],base,{plotWidth:300});
+  assert.deepEqual(v.bands.map(n=>[n.dataset.trains,n.style.clipPath]),[['1',''],['1',''],['2','']]);
+  assert.equal(v.rows.length,3);
+  assert.equal(v.bands[1].style.left,637/1800*100+'%');
 });
