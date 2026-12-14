@@ -422,7 +422,7 @@ test('forecast card has times, counts and one update line, without status badges
 
 test('timeline uses the printed minute scale without drawing fake bars for ticks', () => {
   assert.doesNotMatch(html,/\.chart-track::before/);
-  assert.match(html,/Now<\/span><span id="tick-one">\+10 min<\/span><span id="tick-two">\+20 min<\/span><span id="tick-end">\+30 min/);
+  assert.match(html,/Now<\/span><span>\+10 min<\/span><span>\+20 min<\/span><span>\+30 min/);
   const v=render([windowAt(1650,1800,1890)],base);
   assert.equal(v.bands.length,1);
 });
@@ -608,28 +608,34 @@ test('a 29-second opening keeps its natural gap while a separate zero-gap pair i
 const unsupportedSlot=(a,b)=>({...cw31Slot(a,b,[]), trains:[],
   candidateTrains:['up','down','third'].map(id=>({id})), nominalCount:0, gateForecastUnavailable:true});
 
-test('unsupported period shortens the forecast rather than drawing stripes or an open gap', () => {
+test('a missing forecast never changes the 30-minute chart scale or hides a later closure', () => {
   const block=unsupportedSlot(620,880);
   const closed=cw31Slot(100,300,['x','y']);
   const later=cw31Slot(910,1100,['z']);
   const v=render([closed,block,later],base,{validatedGateCycles:true,plotWidth:272});
-  assert.equal(v.rows.length,1);
-  assert.deepEqual(v.counts.map(n=>n.textContent),['2']);
-  assert.deepEqual(v.bands.map(n=>n.dataset.trains),['2']);
-  assert.equal(v.bands[0].style.left,100/620*100+'%');
-  assert.match(v.elements.get('forecast-range').textContent,/^Until /);
+  assert.equal(v.rows.length,2);
+  assert.deepEqual(v.counts.map(n=>n.textContent),['2','1']);
+  assert.deepEqual(v.bands.map(n=>n.dataset.trains),['2','1']);
+  assert.deepEqual(v.bands.map(n=>n.style.left),[100/1800*100+'%',910/1800*100+'%']);
   assert.doesNotMatch(html,/repeating-linear-gradient|no-gate-forecast/);
-  assert.equal(v.elements.get('tick-end').textContent,vm.runInContext('fmt('+block.start+')',v.ctx));
+  assert.match(html,/Next 30 min · Dublin time/);
 });
 
-test('when the current block has no supported road forecast, do not show clear road or later chart bars', () => {
+test('missing current forecast does not claim an opening or hide later supported bars', () => {
   const v=render([unsupportedSlot(-20,260),cw31Slot(280,480,['next'])],base,{validatedGateCycles:true});
   assert.equal(v.headline,'No forecast available');
   assert.equal(v.detail,'');
-  assert.equal(v.rows.length,0);
+  assert.equal(v.rows.length,1);
+  assert.deepEqual(v.bands.map(n=>n.dataset.trains),['1']);
+  assert.equal(v.bands[0].style.left,280/1800*100+'%');
+  assert.equal(v.elements.get('timeline').attributes['aria-disabled'],'false');
+});
+
+test('an entirely unsupported interval is not a no-delay forecast', () => {
+  const v=render([unsupportedSlot(10,1830)],base,{validatedGateCycles:true});
+  assert.equal(v.headline,'No forecast available');
   assert.equal(v.bands.length,0);
-  assert.equal(v.elements.get('timeline').attributes['aria-disabled'],'true');
-  assert.equal(v.elements.get('forecast-range').textContent,'');
+  assert.equal(v.rows.length,0);
 });
 
 test('validated gate cycles preserve a real 20-second gap on a narrow phone', () => {

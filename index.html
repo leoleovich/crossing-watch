@@ -202,11 +202,11 @@ a { color: var(--accent); }
       <p id="explain" class="muted"></p>
       <div class="chart">
         <div id="timeline" class="chart-track" role="img" aria-disabled="true" aria-label="Estimated delays for the next 30 minutes. Numbers count trains. See times below. This chart does not show live barrier status."></div>
-        <div id="chart-ticks" class="chart-ticks" aria-hidden="true"><span>Now</span><span id="tick-one">+10 min</span><span id="tick-two">+20 min</span><span id="tick-end">+30 min</span></div>
+        <div class="chart-ticks" aria-hidden="true"><span>Now</span><span>+10 min</span><span>+20 min</span><span>+30 min</span></div>
         <div class="chart-key"><span><i class="chart-swatch" aria-hidden="true"></i>1 train</span><span><i class="chart-swatch pair" aria-hidden="true"></i>2 trains</span><span id="chart-triple-key"><i class="chart-swatch triple" aria-hidden="true"></i>3 trains</span></div>
       </div>
       <section class="schedule" aria-labelledby="schedule-label">
-        <div class="section-top"><h2 id="schedule-label">Estimated road delays</h2><small id="forecast-range">Next 30 min · Dublin time</small></div>
+        <div class="section-top"><h2 id="schedule-label">Estimated road delays</h2><small>Next 30 min · Dublin time</small></div>
         <aside id="recent" class="recent hidden" aria-label="Recent estimate">
           <div class="row"><div><small>Recent estimate</small><p id="recent-times"></p></div><button id="report-open" class="quiet" type="button" aria-controls="report-form" aria-expanded="false">Report actual times</button></div>
           <form id="report-form" class="hidden">
@@ -226,7 +226,7 @@ a { color: var(--accent); }
     </section>
   </div>
   <footer class="footer">
-    <div class="footer-links"><span>v1.0.5</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a></div>
+    <div class="footer-links"><span>v1.0.6</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a></div>
   </footer>
 </main>
 <script>
@@ -323,17 +323,8 @@ function periodCount(p){
 // predictions, not a confirmed uninterrupted closure. Real gaps stay blank.
 const plottedPeriods=new Map();
 let plottedCrossing=null,plotEnabled=null;
-function drawTimeline(periods,t,available,horizon=displayHorizon){
- const track=$('timeline'),stop=t+horizon;
- const full=horizon===displayHorizon;
- const end=horizon>0?fmt(stop):'';
- $('tick-one').textContent=full?'+10 min':'';
- $('tick-two').textContent=full?'+20 min':'';
- $('tick-end').textContent=full?'+30 min':end;
- $('chart-ticks').classList.toggle('hidden',!available);
- track.classList.toggle('hidden',!available);
- track.setAttribute('aria-label',full?'Estimated delays for the next 30 minutes. Numbers count trains. See times below. This chart does not show live barrier status.':
-   `Estimated delays until ${end} Dublin time. Numbers count trains. This chart does not show live barrier status.`);
+function drawTimeline(periods,t,available){
+ const track=$('timeline'),stop=t+displayHorizon;
  // A crossing switch must not reuse bars from the previous crossing.
  if(plottedCrossing!==pref.crossing){
    track.replaceChildren();
@@ -344,7 +335,7 @@ function drawTimeline(periods,t,available,horizon=displayHorizon){
    track.setAttribute('aria-disabled',String(!available));
    plotEnabled=available;
  }
- const pc=seconds=>seconds/horizon*100+'%';
+ const pc=seconds=>seconds/displayHorizon*100+'%';
  const seen=new Set(),keys=new Map(),plotWidth=track.clientWidth||300;
  if(available)for(const [i,p] of periods.entries()){
    const start=Math.max(t,p.start),end=Math.min(stop,p.end),duration=end-start;
@@ -370,14 +361,14 @@ function drawTimeline(periods,t,available,horizon=displayHorizon){
      if(label)track.append(label);
    }
    // Give a real but sub-pixel opening a visible seam without moving its times.
-   const trim=(gap)=>gap>0?Math.min(plotWidth*duration/horizon/4,Math.max(0,1.25-gap*plotWidth/horizon/2)):0;
+   const trim=(gap)=>gap>0?Math.min(plotWidth*duration/displayHorizon/4,Math.max(0,1.25-gap*plotWidth/displayHorizon/2)):0;
    const leftTrim=start===p.start&&periods[i-1]?.end>t?trim(p.start-periods[i-1].end):0;
    const rightTrim=end===p.end&&periods[i+1]?.start<stop?trim(periods[i+1].start-p.end):0;
    plot.band.style.clipPath=leftTrim||rightTrim?`inset(0 ${rightTrim}px 0 ${leftTrim}px)`:'';
    plot.band.style.left=pc(start-t);
    plot.band.style.width=pc(duration);
    if(plot.label){
-     const compact=plotWidth*duration/horizon<9;
+     const compact=plotWidth*duration/displayHorizon<9;
      plot.label.className='chart-count'+(conflict?' overlap':'')+(compact?' compact':'');
      plot.label.style.left='clamp(4px, '+pc(start+duration/2-t)+', calc(100% - 4px))';
    }
@@ -480,14 +471,12 @@ function render(){
  const modelOwnsCycles=snap?.validatedGateCycles===true;
  const revisionNow=fresh&&revisedDelayStillPossible(previousLive,windows.filter(x=>!x.gateForecastUnavailable),pref.crossing,t);
  const p=periods(snap?.windows?.[pref.crossing]||[],modelOwnsCycles).filter(x=>x.end>t);
- // End the road forecast at the first unsupported interval. Drawing a
- // blank segment there, or skipping to later windows, would imply an opening.
- const firstUnsupported=p.find(x=>x.noGateForecast);
- const horizon=firstUnsupported?Math.max(0,Math.min(displayHorizon,firstUnsupported.start-t)):displayHorizon;
- const visible=p.filter(x=>!x.noGateForecast&&x.start<t+horizon);
- const available=(fresh||provisional)&&horizon>0;
- drawTimeline(visible,t,available,horizon);
- $('forecast-range').textContent=available?(horizon===displayHorizon?'Next 30 min · Dublin time':`Until ${fmt(t+horizon)} · Dublin time`):'';
+ // Keep the 30-minute scale even when individual road forecasts are missing.
+ // Such intervals contribute neither a closure bar nor a reopening estimate.
+ const visible=p.filter(x=>!x.noGateForecast&&x.start<t+displayHorizon);
+ const unsupportedNow=p.some(x=>x.noGateForecast&&x.start<=t);
+ const available=fresh||provisional;
+ drawTimeline(visible,t,available);
  const breaks=visible.filter(x=>x.breakBefore&&x.cycles===1).map(x=>({start:x.start-x.breakBefore,end:x.start,seconds:x.breakBefore}));
  const age=snap?.fetched?Math.max(0,Math.floor(t-snap.fetched)):null;
  $('updated').textContent=available&&age!==null?(demo?'Example only':cached?`Last update · ${age}s ago`:`Updated ${age}s ago`):'';
@@ -504,7 +493,7 @@ function render(){
      return;
    }
  }
- if(horizon===0){
+ if(unsupportedNow||(!visible.length&&p.some(x=>x.noGateForecast&&x.start<t+displayHorizon))){
    say('No forecast available');
  }else if(limited||provisional||reconnecting){
    const next=visible[0];
