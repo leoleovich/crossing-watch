@@ -48,6 +48,7 @@ func (s *sampleSet) median() int64 {
 }
 
 type TrackedTrain struct {
+	RouteSchedule                                             []Stop // current-day published route; never contains actual stamps
 	ID, Code, Date, Direction, Kind, Origin, Destination      string
 	LastSeen, LastBoard, LastDetail, LastAttempt, LastCurrent int64
 	LastEvent                                                 int64

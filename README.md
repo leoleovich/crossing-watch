@@ -107,3 +107,20 @@ Fetch the anonymous timing observations from the existing `/api/debug?view=bundl
 The app now saves only the chosen crossing on the device. It does not use any former saved trip locations. A submitted report records the crossing, prediction times and observed times, not names, device location or IP addresses. Ordinary hosting access logs are separate from submitted reports.
 
 The source excludes server-specific configuration, credentials, and production captures. Keep real diagnostics outside the checkout. Public diagnostic endpoints are intended for development; limit or block them at your reverse proxy if you do not want to expose feed internals to clients.
+
+### Forecast model in v1.0.0
+
+The default cw3.1 forecast runs in a bundled, local Python 3 worker. It uses
+the public Irish Rail movement feed, recent analogue journeys, and the same
+station-event and grouping rules as the frozen cw3.1 candidate. The history
+seed is a compact numerical representation of public train-movement records
+through December 12, 2026; it contains no user reports or app captures. The
+worker supplements schedules with the current published train route from the
+existing movement request. It does not record forecasts or download data.
+
+Install Python 3 with standard-library LZMA support (included in the Docker
+image) before upgrading a standalone install. A failed worker cannot publish
+an empty road forecast; unavailable data stays unavailable until a new
+forecast succeeds. To switch back to the previous model before restarting,
+set CW_FORECAST_MODEL=legacy. Predictions estimate delays, not live gate
+state. Short reopenings remain the hardest cases.

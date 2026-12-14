@@ -298,6 +298,22 @@ test('an upstream outage retains the earlier forecast without refreshing its tim
   assert.equal(elements.get('updated').textContent,'Last update · 0s ago');
   assert.equal(elements.get('timeline').children.filter(n=>n.tag==='i').length,1);
 });
+test('a cw3.1 empty live feed clears the previous road forecast', async () => {
+  let seq=0;
+  const {ctx,elements}=render([],base,{mode:'loading',fetchImpl:async()=>{
+    seq++;
+    if(seq>2)throw new Error('network failure');
+    return {ok:true,json:async()=>seq===1
+      ? {mode:'live',forecastModel:'cw3.1',fetched:base,windows:{serpentine:[windowAt(180,360,400)]}}
+      : {mode:'unavailable',forecastModel:'cw3.1',fetched:base+1,windows:{}}};
+  }});
+  await vm.runInContext('refresh()',ctx);
+  assert.equal(elements.get('timeline').children.filter(n=>n.tag==='i').length,1);
+  await vm.runInContext('refresh()',ctx);
+  await vm.runInContext('refresh()',ctx);
+  assert.equal(elements.get('timeline').children.filter(n=>n.tag==='i').length,0);
+  assert.doesNotMatch(elements.get('headline').textContent,/clear|open/i);
+});
 test('a modeled three-train cycle shows three trains and its own graph color', () => {
   const x={...windowAt(0,195,255), nominalCount:3, trains:[
     {direction:'S',kind:'Intercity'}, {direction:'N',kind:'DART'}, {direction:'S',kind:'DART'}

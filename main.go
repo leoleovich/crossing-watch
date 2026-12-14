@@ -99,6 +99,7 @@ type TimingHint struct {
 	Station string `json:"station,omitempty"`
 }
 type Snapshot struct {
+	ForecastModel     string                     `json:"forecastModel,omitempty"`
 	RecentClosures    map[string]closureEstimate `json:"recentClosures,omitempty"`
 	Fetched           int64                      `json:"fetched"`
 	Mode              string                     `json:"mode"`
@@ -247,6 +248,11 @@ func primaryFeedInterrupted(snapshot Snapshot) bool {
 // Never change the forecast's issue time or extrapolate a new closure just
 // because upstream fails. Keep failed polls independently visible in diagnostics.
 func forecastForDisplay(current, last Snapshot, now int64) Snapshot {
+	if current.ForecastModel == "cw3.1" && (current.Mode == "unavailable" || current.Fetched > 0 && now-current.Fetched >= snapshotFresh) {
+		current.Mode = "unavailable"
+		current.Windows = nil
+		return current
+	}
 	stale := current.Fetched > 0 && now-current.Fetched >= snapshotFresh
 	if !primaryFeedInterrupted(current) && !stale {
 		return current
@@ -278,6 +284,7 @@ func retryPollDelay(base time.Duration, failures int) time.Duration {
 }
 
 type Store struct {
+	cw31          *cw31Worker
 	reports       *closureReports
 	clock         func() int64 // optional clock for deterministic replay
 	mu            sync.RWMutex
@@ -302,6 +309,15 @@ func (s *Store) nowSeconds() int64 {
 
 func main() {
 	s := &Store{reports: newClosureReports(), snap: Snapshot{Mode: "loading", Crossings: crossings}, tracker: NewTracker()}
+	if os.Getenv("CW_FORECAST_MODEL") != "legacy" {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		var err error
+		s.cw31, err = newCW31(ctx)
+		cancel()
+		if err != nil {
+			log.Fatalf("initialize cw3.1: %v", err)
+		}
+	}
 	go func() {
 		failed := 0
 		for {

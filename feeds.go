@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -127,6 +128,10 @@ type movementRow struct {
 }
 
 func parseMovements(data []byte, x *TrackedTrain, now int64) ([]Stop, error) {
+	return parseMovementRoute(data, x, now, false)
+}
+
+func parseMovementRoute(data []byte, x *TrackedTrain, now int64, full bool) ([]Stop, error) {
 	var m movementXML
 	if e := xml.Unmarshal(data, &m); e != nil {
 		return nil, e
@@ -137,7 +142,7 @@ func parseMovements(data []byte, x *TrackedTrain, now int64) ([]Stop, error) {
 			return nil, fmt.Errorf("movement service mismatch")
 		}
 		k := strings.ToUpper(strings.TrimSpace(r.Location))
-		if _, ok := stations[k]; !ok {
+		if _, ok := stations[k]; k == "" || !ok && !full {
 			continue
 		}
 		order, e := strconv.Atoi(r.Order)
@@ -159,12 +164,12 @@ func parseMovements(data []byte, x *TrackedTrain, now int64) ([]Stop, error) {
 	}
 	return out, nil
 }
-func fetchMovements(ctx context.Context, x *TrackedTrain, now int64) ([]Stop, error) {
+func fetchMovements(ctx context.Context, x *TrackedTrain, now int64, full bool) ([]Stop, error) {
 	b, e := xmlFetch(ctx, "getTrainMovementsXML", url.Values{"TrainId": {x.Code}, "TrainDate": {x.Date}})
 	if e != nil {
 		return nil, e
 	}
-	return parseMovements(b, x, now)
+	return parseMovementRoute(b, x, now, full)
 }
 func (s *Store) poll(ctx context.Context) {
 	started := time.Now()
@@ -229,7 +234,7 @@ func (s *Store) poll(ctx context.Context) {
 		x.LastAttempt = now
 		go func(x *TrackedTrain) {
 			sem <- struct{}{}
-			r, e := fetchMovements(ctx, x, now)
+			r, e := fetchMovements(ctx, x, now, s.cw31 != nil)
 			<-sem
 			dc <- detailResult{x, r, e}
 		}(x)
@@ -241,7 +246,22 @@ func (s *Store) poll(ctx context.Context) {
 			errs = append(errs, "movement "+r.x.Code+": "+r.err.Error())
 			continue
 		}
-		t.ingestDetail(r.x, r.stops, now)
+		if s.cw31 == nil {
+			t.ingestDetail(r.x, r.stops, now)
+		} else {
+			var corridor, schedule []Stop
+			for _, st := range r.stops {
+				if _, ok := stations[st.Code]; ok {
+					corridor = append(corridor, st)
+				}
+				schedule = append(schedule, Stop{Code: st.Code, Order: st.Order, Kind: st.Kind,
+					ScheduledA: st.ScheduledA, ScheduledD: st.ScheduledD})
+			}
+			if len(schedule) > 0 {
+				r.x.RouteSchedule = schedule
+			}
+			t.ingestDetail(r.x, corridor, now)
+		}
 	}
 	now = time.Now().Unix()
 	t.Stats.MovementRequests = len(candidates)
@@ -273,7 +293,34 @@ func (s *Store) poll(ctx context.Context) {
 	snap.TimingPending = s.rememberTiming(pred, t.CrossingConflicts, t.Trains, t.LastPlans, now)
 	snap.Reasons = qualityReasons(snap)
 	diag := diagnostic(snap, t, s.boardStatus, s.currentStatus, started, s.pollSequence)
+	if s.cw31 != nil {
+		snap.ForecastModel = "cw3.1"
+		snap.TimingPending = nil
+		snap.CrossingConflicts = nil
+		routes := map[string][]Stop{}
+		for id, tr := range t.Trains {
+			if len(tr.RouteSchedule) > 0 {
+				routes[id] = tr.RouteSchedule
+			}
+		}
+		v, err := s.cw31.predict(ctx, cw31Request{Epoch: now, Available: !primaryFeedInterrupted(snap) && (len(rows) > 0 || len(cur.rows) > 0),
+			Trains: diag.Trains, Routes: routes})
+		if err != nil || !v.Available {
+			snap.Mode = "unavailable"
+			snap.Windows = nil
+			snap.Reasons = append(snap.Reasons, Reason{"cw31_unavailable", "No current road forecast", 0})
+			if err != nil {
+				log.Printf("cw3.1 forecast: %v", err)
+			}
+		} else {
+			snap.Windows = v.Windows
+		}
+		diag = diagnostic(snap, t, s.boardStatus, s.currentStatus, started, s.pollSequence)
+	}
 	s.mu.Lock()
+	if snap.ForecastModel == "cw3.1" && snap.Mode == "unavailable" {
+		s.lastUsable = Snapshot{}
+	}
 	s.snap = snap
 	if snap.Mode == "live" || snap.Mode == "degraded" {
 		s.lastUsable = snap

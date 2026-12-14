@@ -226,7 +226,7 @@ a { color: var(--accent); }
     </section>
   </div>
   <footer class="footer">
-    <div class="footer-links"><span>v0.5.52</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a></div>
+    <div class="footer-links"><span>v1.0.0</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a></div>
   </footer>
 </main>
 <script>
@@ -534,7 +534,12 @@ async function refresh(){
  try{
    const next=demo?synthetic():await fetchDeadline('/api/forecast',{cache:'no-store'});
    if(['live','degraded'].includes(next.mode))lastClientGood=next;
-   if(next.mode==='cached'||next.mode==='unavailable'||next.mode==='loading'){
+   if(next.forecastModel==='cw3.1'&&next.mode==='unavailable'){
+     lastClientGood=null;
+     previousLive=null;
+     snap=next;
+     queueForecastRetry();
+   }else if(next.mode==='cached'||next.mode==='unavailable'||next.mode==='loading'){
      const local=recentForecast(lastClientGood,now())||recentForecast(snap,now());
      snap=next.mode==='cached'?next:local||next;
      queueForecastRetry();

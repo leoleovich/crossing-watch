@@ -1,0 +1,17 @@
+{
+  "frozen_at": "2026-12-14T14:47:12Z",
+  "gate_params": {
+    "lansdowne": {
+      "lead": 131.6,
+      "release": 22.8,
+      "trig_S": 12.5
+    },
+    "serpentine": {
+      "lead": 142.6,
+      "release": 20.1,
+      "trig_N": 25.0,
+      "trig_S": 18.2
+    }
+  },
+  "theta": 0.6
+}
