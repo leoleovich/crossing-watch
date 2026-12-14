@@ -553,3 +553,30 @@ test('native time pickers stay inside their columns and stack on narrow phones',
   assert.match(html,/@media \(max-width: 360px\)\s*\{\s*\.report-times\s*\{\s*grid-template-columns: minmax\(0, 1fr\);/);
   assert.equal((html.match(/<input id="report-(?:close|reopen)" type="time" required>/g)||[]).length,2);
 });
+
+test('touching cw3.1 estimates keep their separate counts without inventing a reopening', () => {
+  const slot=(s,e,ids)=>({...windowAt(s,e,e),riskStart:base+s,trains:ids.map(id=>({id}))});
+  const first=slot(-15,45,['E238','E829','E120']), next=slot(45,268,['P662']);
+  const v=render([first,next],base);
+  const fmt=t=>vm.runInContext('fmt('+t+')',v.ctx);
+  assert.equal(v.rows.length,2);
+  assert.deepEqual(v.counts.map(n=>n.textContent),['3','1']);
+  assert.deepEqual(v.bands.map(n=>[n.className,n.dataset.trains,n.dataset.adjacent]),[
+    ['chart-band','3','false'],['chart-band','1','true']
+  ]);
+  assert.match(v.listed,/3 trains.*1 train/);
+  assert.doesNotMatch(v.listed,/Around|trains expected|4 trains/);
+  assert.equal(v.bands[1].style.left,45/1800*100+'%');
+  assert.equal(v.detail,'Estimated until '+fmt(next.end)+'.');
+  const atBoundary=render([first,next],base+45);
+  assert.equal(atBoundary.headline,'Delay expected now');
+  assert.deepEqual(atBoundary.counts.map(n=>n.textContent),['1']);
+});
+
+test('a positive gap stays open in the forecast instead of extending the current closure', () => {
+  const first=windowAt(-15,45,45), next=windowAt(46,268,268);
+  const v=render([first,next],base);
+  assert.equal(v.rows.length,2);
+  assert.equal(v.bands[1].dataset.adjacent,'false');
+  assert.equal(v.detail,'Estimated until '+vm.runInContext('fmt('+first.end+')',v.ctx)+'.');
+});

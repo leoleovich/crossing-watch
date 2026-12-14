@@ -74,6 +74,7 @@ label, .group-label { display: block; margin-bottom: 7px; }
 .chart-count.compact {
   color: var(--fg); text-shadow: -1px 0 var(--paper), 1px 0 var(--paper), 0 1px var(--paper), 0 -1px var(--paper);
 }
+.chart-band[data-adjacent="true"] { box-shadow: inset 1px 0 var(--fg); }
 .chart-band[data-trains="1"] { background: var(--delay-band); }
 .chart-band[data-trains="2"], .chart-swatch.pair { background: var(--pair-band); }
 .chart-band[data-trains="3"], .chart-swatch.triple { background: var(--multi-band); }
@@ -226,7 +227,7 @@ a { color: var(--accent); }
     </section>
   </div>
   <footer class="footer">
-    <div class="footer-links"><span>v1.0.0</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a></div>
+    <div class="footer-links"><span>v1.0.1</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a></div>
   </footer>
 </main>
 <script>
@@ -285,7 +286,7 @@ const fmt=t=>new Intl.DateTimeFormat('en-IE',{hour:'2-digit',minute:'2-digit',ho
 const mins=t=>Math.max(0,Math.ceil(t/60));
 function node(tag,text,cls){let n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n}
 const riskStart=x=>x.riskStart??x.start,riskEnd=x=>x.riskEnd??x.end;
-// If a break cannot fit, group the conflicting estimates without showing a combined end time.
+// A true overlap in a legacy payload may conflict; equal endpoints do not overlap.
 const displayHorizon=30*60;
 function trainCount(x){
  const n=Array.isArray(x.trains)?x.trains.length:x.nominalCount;
@@ -296,7 +297,7 @@ function periods(w){
  for(const x of [...w].sort((a,b)=>a.start-b.start)){
    const p=out.at(-1), ids=(x.trains||[]).map(tr=>tr.id);
    const known=ids.length>0&&ids.length===trainCount(x)&&ids.every(Boolean);
-   if(p&&x.start<=p.end){
+   if(p&&x.start<p.end){
      p.end=Math.max(p.end,x.end);p.cycles++;
      p.known=p.known&&known;
      for(const id of ids)if(id)p.ids.add(id);
@@ -328,6 +329,7 @@ function drawTimeline(periods,t,available){
  }
  const pc=seconds=>seconds/displayHorizon*100+'%';
  const seen=new Set(),keys=new Map(),plotWidth=track.clientWidth||300;
+ let previousEnd=null;
  if(available)for(const p of periods){
    const start=Math.max(t,p.start),end=Math.min(stop,p.end),duration=end-start;
    if(duration<=0)continue;
@@ -351,6 +353,9 @@ function drawTimeline(periods,t,available){
      track.append(band);
      if(label)track.append(label);
    }
+   // Separate adjacent counts visually without inserting a time gap.
+   plot.band.dataset.adjacent=String(previousEnd===p.start);
+   previousEnd=p.end;
    plot.band.style.left=pc(start-t);
    plot.band.style.width=pc(duration);
    if(plot.label){
@@ -485,7 +490,14 @@ function render(){
    if(next&&next.cycles>1)say(next.start<=t?'Delay expected now':`Delay expected in ~${mins(next.start-t)} min`,'');
    else if(breaks.some(x=>x.start<=t&&t<x.end))say('Short break estimated');
    else if(revisionNow)say('Delay possible now','');
-   else if(next&&next.start<=t)say('Delay expected now',`Estimated until ${fmt(next.end)}.`);
+   else if(next&&next.start<=t){
+     let end=next.end;
+     for(const following of p.slice(1)){
+       if(following.start!==end||following.cycles!==1)break;
+       end=following.end;
+     }
+     say('Delay expected now',`Estimated until ${fmt(end)}.`);
+   }
    else if(next)say(`Delay expected in ~${mins(next.start-t)} min`,`${fmt(next.start)}–${fmt(next.end)}`);
    else if(uncertainNow)say('No delay time to show');
    else say('No delay estimated');
