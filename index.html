@@ -226,7 +226,7 @@ a { color: var(--accent); }
     </section>
   </div>
   <footer class="footer">
-    <div class="footer-links"><span>v1.0.7</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a></div>
+    <div class="footer-links"><span>v1.0.8</span><a href="https://github.com/leoleovich/crossing-watch">GitHub</a></div>
   </footer>
 </main>
 <script>
@@ -493,14 +493,15 @@ function render(){
      return;
    }
  }
- if(unsupportedNow||(!visible.length&&p.some(x=>x.noGateForecast&&x.start<t+displayHorizon))){
+ const next=visible[0];
+ // A missing estimate now must not contradict supported upcoming delays.
+ if(!next&&p.some(x=>x.noGateForecast&&x.start<t+displayHorizon)){
    say('No forecast available');
- }else if(limited||provisional||reconnecting){
-   const next=visible[0];
-   if(next)say(next.start<=t||revisionNow?'Delay possible now':`Next estimated delay: ${fmt(next.start)}`,'');
+ }else if(unsupportedNow||limited||provisional||reconnecting){
+   if(next)say(next.start<=t||(!unsupportedNow&&revisionNow)?'Delay possible now':`Next estimated delay: ${fmt(next.start)}`,'');
    else say('No forecast available');
  }else{
-   const next=visible[0], uncertainNow=windows.some(x=>riskStart(x)<=t&&t<riskEnd(x));
+   const uncertainNow=windows.some(x=>riskStart(x)<=t&&t<riskEnd(x));
    if(next&&next.cycles>1)say(next.start<=t?'Delay expected now':`Delay expected in ~${mins(next.start-t)} min`,'');
    else if(breaks.some(x=>x.start<=t&&t<x.end))say('Short break estimated');
    else if(revisionNow)say('Delay possible now','');

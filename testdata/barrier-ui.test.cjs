@@ -622,8 +622,9 @@ test('a missing forecast never changes the 30-minute chart scale or hides a late
 });
 
 test('missing current forecast does not claim an opening or hide later supported bars', () => {
-  const v=render([unsupportedSlot(-20,260),cw31Slot(280,480,['next'])],base,{validatedGateCycles:true});
-  assert.equal(v.headline,'No forecast available');
+  const v=render([unsupportedSlot(-20,260),cw31Slot(280,480,['next'])],base,{mode:'degraded',validatedGateCycles:true});
+  assert.equal(v.headline,'Next estimated delay: '+vm.runInContext('fmt('+(base+280)+')',v.ctx));
+  assert.doesNotMatch(v.headline,/open|clear/i);
   assert.equal(v.detail,'');
   assert.equal(v.rows.length,1);
   assert.deepEqual(v.bands.map(n=>n.dataset.trains),['1']);
