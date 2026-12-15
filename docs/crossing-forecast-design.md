@@ -1,6 +1,8 @@
 # Crossing Watch: barrier forecast design and acceptance criteria
 
-**Current design:** v1.0.8. This is the single design reference for Lansdowne Road, Serpentine Avenue, Sandymount Avenue, Sydney Parade Avenue and Merrion Gates. The requirements apply to future changes too; the section below distinguishes what is deployed from what still needs work. Crossing Watch estimates road delays; it neither observes nor controls barriers or signals.
+**Current design:** v1.0.9. This is the single design reference for Lansdowne Road, Serpentine Avenue, Sandymount Avenue, Sydney Parade Avenue and Merrion Gates. The requirements apply to future changes too; the section below distinguishes what is deployed from what still needs work. Crossing Watch estimates road delays; it neither observes nor controls barriers or signals.
+
+The forecast worker drops a window if its serialized end is at or before the issue second. An expired window must not invalidate other forecasts in the same update. This does not change train timing or gate-cycle rules.
 
 ## How the live app decides: 2 or 1+1
 

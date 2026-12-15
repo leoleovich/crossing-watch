@@ -127,6 +127,10 @@ class Service:
             for a, b, ids, unsupported in windows:
                 if not math.isfinite(a) or not math.isfinite(b) or b <= n or a >= n+3600:
                     continue
+                aa, bb = round(a-offset), round(b-offset)
+                # Expiry must use the same whole-second clock as the Go validator.
+                if bb <= epoch:
+                    continue
                 members = []
                 for tid in ids:
                     fc, src = forecast.get(tid, ({}, None))
@@ -139,7 +143,6 @@ class Service:
                     members.append(dict(id=tid, code=t["code"], direction=t["direction"], kind=t["kind"],
                                         eta=round(eta-offset), uncertainty=round((q[2]-q[1])/2) if q else 0,
                                         basis="cw3.1"))
-                aa, bb = round(a-offset), round(b-offset)
                 if bb <= aa:
                     raise ValueError("nonpositive barrier interval")
                 if items and items[-1]["end"] > aa:
