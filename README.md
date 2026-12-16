@@ -2,6 +2,7 @@
 
 [![Go 1.23+](https://img.shields.io/badge/Go-1.23%2B-00ADD8?logo=go&logoColor=white)](https://github.com/leoleovich/crossing-watch/blob/main/go.mod)
 [![Tests](https://github.com/leoleovich/crossing-watch/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/leoleovich/crossing-watch/actions/workflows/ci.yml?query=branch%3Amain)
+[![Go statement coverage](https://raw.githubusercontent.com/leoleovich/crossing-watch/coverage/coverage.svg)](https://github.com/leoleovich/crossing-watch/actions/workflows/coverage.yml)
 
 **[Open the live Crossing Watch app](https://crossingwatch.ie/)**
 
