@@ -87,13 +87,12 @@ func fitGateCycles(inputs []gateCandidate, p gateParams, theta float64, locked m
 	for len(rem) > 0 {
 		a := rem[0]
 		rem = rem[1:]
+		orig, conflict := a, -1
 		if len(out) > 0 {
 			prev := &out[len(out)-1]
 			if a.amber < prev.End+gateMinOpen {
 				if locked[a.id] || !allowHold {
-					prev.End = math.Max(prev.End, a.clear+p.release)
-					prev.IDs = append(prev.IDs, a.id)
-					prev.Unsupported = true
+					out = unavailableWith(out, a, p.release)
 					continue
 				}
 				a.amber = prev.End + math.Max(gateMinOpen, p.reopen)
@@ -121,6 +120,14 @@ func fitGateCycles(inputs []gateCandidate, p gateParams, theta float64, locked m
 					pJoin = 1
 				}
 				if pJoin >= theta {
+					if b.amber < a.amber { // held cycle: the partner's amber precedes the queued reopening end
+						if b.amber >= out[len(out)-1].End+gateMinOpen {
+							a.amber, w.Start = b.amber, b.amber // the opening still lasts gateMinOpen
+						} else if locked[b.id] || !allowHold {
+							conflict = j // an observed closing inside the opening: never shown open
+							break
+						}
+					}
 					if shift := a.amber + p.recloseLead - b.passage; shift > 0 {
 						if locked[b.id] || !allowHold {
 							break
@@ -136,9 +143,41 @@ func fitGateCycles(inputs []gateCandidate, p gateParams, theta float64, locked m
 				break // only the earliest candidate in the other direction can join
 			}
 		}
+		if conflict >= 0 {
+			// The confirmed partner joins the previous cycle as one unsupported span
+			// (CW-05: never asserted open); the held train queues again behind it.
+			b := rem[conflict]
+			rem = append(rem[:conflict], rem[conflict+1:]...)
+			out = unavailableWith(out, b, p.release)
+			delete(held, a.id)
+			rem = append([]gateCandidate{orig}, rem...)
+			continue
+		}
 		out = append(out, w)
 	}
 	return out, held
+}
+
+// unavailableWith includes the conflicting closing in the unavailable span.
+// A queued cycle can have moved later than a following train's earlier amber.
+// If retreating the start consumes a preceding opening, merge that span as
+// well rather than imply any gap shorter than the supported minimum.
+func unavailableWith(windows []GateWindow, a gateCandidate, release float64) []GateWindow {
+	last := len(windows) - 1
+	w := windows[last]
+	w.Start = math.Min(w.Start, a.amber)
+	w.End = math.Max(w.End, a.clear+release)
+	w.IDs = append(w.IDs, a.id)
+	w.Unsupported = true
+	for last > 0 && w.Start-windows[last-1].End < gateMinOpen {
+		last--
+		prev := windows[last]
+		w.Start = math.Min(w.Start, prev.Start)
+		w.End = math.Max(w.End, prev.End)
+		w.IDs = append(prev.IDs, w.IDs...)
+	}
+	windows[last] = w
+	return windows[:last+1]
 }
 
 func validGateDirection(d string) bool { return d == "N" || d == "S" }
@@ -318,9 +357,11 @@ func (p preparedGate) crossing(cx string, late map[string]float64, allowHold boo
 		t := base + delay
 		amber := t - s.lead
 		if event, ok := p.knownTrigger[cx][id]; ok {
-			amber = triggerStart(event, dn, base, s)
+			// An observed trigger fixes the closing (CW-07): settle pushes the passage to at
+			// least gateMinLead after it, so the closing no longer follows passage refreshes.
+			amber = triggerStart(event, dn, base, t, s)
 		} else if event, ok := p.estimatedTrigger[cx][id]; ok {
-			amber = triggerStart(event+delay, dn, t, s)
+			amber = triggerStart(event+delay, dn, t, t, s)
 		}
 		clear := t
 		if a, ok := p.knownRearArrival[cx][id]; ok {
@@ -333,12 +374,29 @@ func (p preparedGate) crossing(cx string, late map[string]float64, allowHold boo
 	return fitGateCycles(rows, s, p.in.Theta, p.locked[cx], allowHold)
 }
 
-func triggerStart(event float64, direction string, passage float64, p gateParams) float64 {
-	offset := p.triggerS
+// triggerStart is the closing implied by a trigger event. A trigger more than
+// gateMaxLead before passage is suspect (for example a station stamp that is
+// later revised), so the closing follows passage. latest is the passage used for
+// the gateMinLead bound.
+func triggerStart(event float64, direction string, passage, latest float64, p gateParams) float64 {
+	return math.Min(math.Max(event+triggerOffset(direction, p), passage-gateMaxLead), latest-gateMinLead)
+}
+
+func triggerOffset(direction string, p gateParams) float64 {
 	if direction == "N" {
-		offset = p.triggerN
+		return p.triggerN
 	}
-	return math.Min(math.Max(event+offset, passage-gateMaxLead), passage-gateMinLead)
+	return p.triggerS
+}
+
+// triggerFloor is the earliest passage consistent with an observed trigger: the
+// train passes no sooner than gateMinLead after the closing that trigger fixes.
+func (p preparedGate) triggerFloor(cx, id string) (float64, bool) {
+	event, ok := p.knownTrigger[cx][id]
+	if !ok || p.seen[cx][id] {
+		return 0, false
+	}
+	return event + triggerOffset(p.in.Directions[id], p.params[cx]) + gateMinLead, true
 }
 
 func (p preparedGate) pull() gateTimes {
@@ -406,10 +464,33 @@ func (p preparedGate) settle(allowHold bool) (map[string][]GateWindow, gateTimes
 					floor = prev + gateTravel(prevCX, cx)
 				}
 				if p.locked[cx][id] {
-					if prevCX != "" && floor-base > next[cx][id]+gateGrowthEps {
-						next[cx][id] = floor - base
+					// Locked trains move only by progression: the travel floor, the
+					// observed-trigger floor, and a delay carried from upstream.
+					need, has := 0.0, false
+					raise := func(x float64) {
+						if !has || x > need {
+							need, has = x, true
+						}
 					}
-					run, prev, prevCX = 0, base+next[cx][id], cx
+					if run > 0 {
+						raise(run)
+					}
+					if f, ok := p.triggerFloor(cx, id); ok {
+						push := f - base
+						raise(push)
+						run = math.Max(run, push) // a train passing later stays late downstream
+					}
+					if d := headway[cx][id]; d > 0 { // spacing behind the train ahead, carried downstream
+						raise(d)
+						run = math.Max(run, d)
+					}
+					if prevCX != "" {
+						raise(floor - base)
+					}
+					if has && need > next[cx][id]+gateGrowthEps {
+						next[cx][id] = need
+					}
+					prev, prevCX = base+next[cx][id], cx
 					continue
 				}
 				need := run
@@ -443,7 +524,7 @@ func (p preparedGate) settle(allowHold bool) (map[string][]GateWindow, gateTimes
 					e0 := b0 + math.Max(eff[cx][t0], next[cx][t0])
 					need := e0 + math.Min(gateMinHeadway, b1-b0) - b1
 					if need > math.Max(eff[cx][t1], next[cx][t1])+gateSettleEps {
-						if p.locked[cx][t1] {
+						if p.locked[cx][t1] && !p.spacingMovable(cx, t1) {
 							ok = false
 						} else {
 							next[cx][t1] = need
@@ -499,4 +580,21 @@ func GateForecast(in GateInput) (map[string][]GateWindow, map[string]map[string]
 		w[cx], _ = p.crossing(cx, nil, false)
 	}
 	return w, newGateTimes()
+}
+
+// spacingMovable reports whether a locked train's passage at cx may move later to keep
+// gateMinHeadway behind the train ahead. Its observed trigger fixes the closing
+// independently of the passage, so only an observed passage at or after cx (a fixed
+// point on its way) rules the move out.
+func (p preparedGate) spacingMovable(cx, id string) bool {
+	after := false
+	for _, c := range gateRoute(p.in.Directions[id]) {
+		if c == cx {
+			after = true
+		}
+		if after && p.seen[c][id] {
+			return false
+		}
+	}
+	return after
 }
