@@ -93,6 +93,8 @@ type Day struct {
 	same         *sameDay
 	names        map[string]string
 	originLag    map[[2]string][]float64
+	entryMemo    map[string]entryEst // per-issue entry estimates (see entryEstimate)
+	entryMemoAt  float64
 }
 
 func NewDay(date string, history *History, states ...*State) (*Day, error) {
@@ -434,6 +436,7 @@ func (d *Day) RebuildSameDay() {
 			r[key] = values
 		}
 	}
+	d.entryMemo = nil
 	last := make(map[string]boardLast)
 	for _, b := range s.Boards {
 		for _, id := range b.IDs {
@@ -581,6 +584,202 @@ func (d *Day) originLateness(code, org string, scheduled, av float64) float64 {
 	return math.Max(0, v[len(v)/2])
 }
 
+// useEntryEstimate is switched off only by tests that compare against the origin estimate.
+var useEntryEstimate = true
+
+const (
+	entryLatenessWindow = 3600.0 // s: same-direction lateness recorded at the entry station this recently
+	entryQueueWindow    = 7200.0 // s: trains scheduled this much earlier at the entry can be queued ahead
+)
+
+type entryEst struct {
+	t      float64
+	entry  string
+	ok     bool
+	sched  float64 // scheduled time at the entry
+	placed bool    // placed by this estimate (an unseen train); otherwise recorded or anchored
+	lazy   bool    // anchored outside the corridor: forecast only if a placed train queues behind it
+}
+
+// entryStation is the first station on the route that the app observes (a corridor
+// station) and its scheduled arrival there.
+func (d *Day) entryStation(id string, seq []string) (string, float64) {
+	for _, c := range seq {
+		if _, onCorridor := ST[c]; onCorridor {
+			s := d.sched(id, c)
+			if t := firstNonzero(s[0], s[1]); t != 0 {
+				return c, t
+			}
+		}
+	}
+	return "", 0
+}
+
+// entryEstimate places a DART that has no movement evidence yet, whose route starts outside
+// the observed corridor and that is due to have left its origin. The app sees no stamps before
+// the corridor, so the only evidence is that the train has not been recorded at its entry
+// station; without this the origin estimate restarts the whole trip at the issue time.
+// If station boards are reporting same-direction DARTs before the corridor today, its silence
+// means it has most likely not left, and the origin estimate is kept.
+// Otherwise (for example a feed outage before the corridor) it is placed at the entry on
+// schedule; if already overdue, at the median lateness of same-direction trains recorded there
+// in the last hour that were at least as late, and if none were, nothing supports a late
+// running train and the origin estimate is kept. Trains cannot overtake: the result is no
+// earlier than the train scheduled ahead at the entry (recorded or estimated) plus the minimum
+// headway at the first crossing. Long-distance services keep the origin estimate. Results are
+// memoised per issue.
+func (d *Day) entryEstimate(n float64, id string) (float64, string, bool) {
+	if d.entryMemoAt != n || d.entryMemo == nil {
+		d.entryMemo, d.entryMemoAt = d.entryEstimates(n), n
+	}
+	e := d.entryMemo[id]
+	return e.t, e.entry, e.ok && e.placed
+}
+
+// entryEstimates computes every active train's entry estimate for issue n, then applies the
+// no-overtaking queue per direction and entry station in timetable order: an unseen train is
+// no earlier than the minimum headway after the latest train scheduled ahead of it there
+// (within entryQueueWindow). Trains with recorded or anchored entry times are not moved.
+func (d *Day) entryEstimates(n float64) map[string]entryEst {
+	out := make(map[string]entryEst, len(d.State.ActiveIDs))
+	groups := make(map[[2]string][]string)
+	for _, id := range d.State.ActiveIDs {
+		e := d.entryBase(n, id)
+		out[id] = e
+		if e.ok {
+			k := [2]string{d.State.Meta[id].Direction, e.entry}
+			groups[k] = append(groups[k], id)
+		}
+	}
+	for k, ids := range groups {
+		sort.SliceStable(ids, func(i, j int) bool {
+			if out[ids[i]].sched != out[ids[j]].sched {
+				return out[ids[i]].sched < out[ids[j]].sched
+			}
+			return ids[i] < ids[j]
+		})
+		h := dayHeadway[dayCrossings[0]][1]
+		if k[0] == "N" {
+			h = dayHeadway[dayCrossings[len(dayCrossings)-1]][0]
+		}
+		for i, id := range ids {
+			e := out[id]
+			if !e.placed {
+				continue
+			}
+			for _, prev := range ids[:i] {
+				p := out[prev]
+				if !p.ok || p.sched >= e.sched || p.sched < e.sched-entryQueueWindow {
+					continue
+				}
+				if p.lazy { // its own forecast of the entry arrival, computed once
+					ek := Key{p.entry, "A"}
+					fc, _ := d.trainForecast(n, prev, []Key{ek})
+					q, has := fc[ek]
+					p.t, p.ok, p.lazy = q[0], has, false
+					out[prev] = p
+					if !has {
+						continue
+					}
+				}
+				e.t = math.Max(e.t, p.t+h)
+			}
+			out[id] = e
+		}
+	}
+	return out
+}
+
+// entryBase is one train's entry time before the queue: recorded at the entry, forecast from
+// an anchor outside the corridor, or (for an unseen DART due to have left its origin) placed.
+func (d *Day) entryBase(n float64, id string) entryEst {
+	dn := d.State.Meta[id].Direction
+	seq := d.seqOf(id)
+	if (dn != "N" && dn != "S") || len(seq) == 0 {
+		return entryEst{}
+	}
+	entry, se := d.entryStation(id, seq)
+	if entry == "" || entry == seq[0] {
+		return entryEst{}
+	}
+	if a, has := d.anchor(id, n); has {
+		// Already anchored: its recorded entry time, or its own forecast of the entry
+		// arrival while it is still outside the corridor. Used only to queue trains behind.
+		if _, onCorridor := ST[a.Code]; onCorridor {
+			var at float64
+			for _, ev := range [2]string{"A", "D"} {
+				for _, s := range d.State.Stamps[id][Key{entry, ev}] {
+					if s.At <= n {
+						at = s.Time
+					}
+				}
+			}
+			if at == 0 {
+				return entryEst{}
+			}
+			return entryEst{t: at, entry: entry, ok: true, sched: se}
+		}
+		return entryEst{entry: entry, ok: true, sched: se, lazy: true}
+	}
+	if dn != "S" {
+		return entryEst{} // the missing-train behavior has been validated southbound only
+	}
+	if trainKind(serviceCode(id)) != "DART" {
+		return entryEst{} // long-distance trains run for hours unobserved: on schedule at the entry is not a safe assumption
+	}
+	if !d.originDue(id, seq, n) {
+		return entryEst{} // not yet due to leave its origin: the origin estimate already applies
+	}
+	if d.boardsReportOutside(id, dn, n) {
+		return entryEst{} // boards report this kind of train before the corridor: unseen means not yet left
+	}
+	need := n - se - 30
+	late := math.Max(need, 0)
+	if need > 0 {
+		var v []float64
+		for _, x := range d.recentEntryLateness(id, dn, entry, n) {
+			if x >= need {
+				v = append(v, x)
+			}
+		}
+		if len(v) == 0 {
+			return entryEst{}
+		}
+		sort.Float64s(v)
+		late = v[len(v)/2]
+	}
+	return entryEst{t: math.Max(se+late, n), entry: entry, ok: true, sched: se, placed: true}
+}
+
+// recentEntryLateness: lateness of other same-direction trains recorded at station c
+// (exact stamps known at issue n) within the last entryLatenessWindow.
+func (d *Day) recentEntryLateness(id, dn, c string, n float64) []float64 {
+	var out []float64
+	for _, other := range d.State.StampIDs {
+		if other == id || d.State.Meta[other].Direction != dn {
+			continue
+		}
+		s := d.sched(other, c)
+		for i, ev := range [2]string{"A", "D"} {
+			ref := firstNonzero(s[i], s[1-i])
+			if ref == 0 {
+				continue
+			}
+			var t float64
+			for _, st := range d.State.Stamps[other][Key{c, ev}] {
+				if st.At <= n {
+					t = st.Time
+				}
+			}
+			if t != 0 && t >= n-entryLatenessWindow {
+				out = append(out, t-ref)
+				break
+			}
+		}
+	}
+	return out
+}
+
 var dayCrossings = []string{"lansdowne", "serpentine", "sandymount", "sydney", "merrion"}
 var defaultTargets = []Key{
 	{"cx", "lansdowne"}, {"cx", "serpentine"}, {"cx", "sandymount"}, {"cx", "sydney"}, {"cx", "merrion"},
@@ -630,6 +829,13 @@ func (d *Day) trainForecast(n float64, id string, targets []Key) (map[Key]Estima
 					}
 					break
 				}
+			}
+		}
+		if useEntryEstimate {
+			if t, entry, ok := d.entryEstimate(n, id); ok {
+				k := Key{entry, "A"}
+				same := d.same.tripsNear(dn, k, t, t)
+				return d.forecaster.PredictTrain(id, t, Anchor{entry, "A", t}, seq, dn, kind, sched, targets, nil, nil, same), "entry"
 			}
 		}
 		t0 := math.Max(depart+d.originLateness(code, org, depart, n), n)
@@ -746,4 +952,34 @@ func (d *Day) IssueForecast(n float64) map[string]map[Key]Estimate {
 		}
 	}
 	return out
+}
+
+// originDue: the train should already have left its origin.
+func (d *Day) originDue(id string, seq []string, n float64) bool {
+	s := d.sched(id, seq[0])
+	dep := firstNonzero(s[1], s[0])
+	return dep != 0 && dep < n
+}
+
+// boardsReportOutside: another same-direction train of the same kind had a board-reported
+// position outside the corridor in the last hour, so boards are reporting such trains
+// before they reach the corridor.
+func (d *Day) boardsReportOutside(id, dn string, n float64) bool {
+	kind := trainKind(serviceCode(id))
+	for other, ev := range d.same.ev {
+		if other == id || d.State.Meta[other].Direction != dn || trainKind(serviceCode(other)) != kind {
+			continue
+		}
+		for k, stamps := range ev {
+			if _, onCorridor := ST[k.Code]; onCorridor {
+				continue
+			}
+			for _, s := range stamps {
+				if s.At <= n && s.At > n-entryLatenessWindow {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
