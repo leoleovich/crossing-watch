@@ -117,7 +117,9 @@ class Service:
         # Pass the same forecast to the original barrier code, including its headway corrections.
         D.issue_forecast = lambda issue, **kwargs: forecast
         try:
-            raw = GateForecaster(D, over=self.over, theta=self.theta, enforce_cycles=True).at(n)
+            gf = GateForecaster(D, over=self.over, theta=self.theta, enforce_cycles=True)
+            raw = gf.at(n)
+            held = (getattr(gf, "held", None) or {}).get(n, {})
         finally:
             del D.issue_forecast
         byid = {t["id"]: t for t in trains}
@@ -138,6 +140,8 @@ class Service:
                     t = byid[tid]
                     actual = visible_passage(R, tid, cx, n)
                     eta = actual if actual is not None else (q[0] if q else None)
+                    if actual is None and tid in held.get(cx, {}):
+                        eta = held[cx][tid]   # queue hold moves the train ETA with its barrier cycle (CW-08)
                     if eta is None:
                         raise ValueError("missing ETA for barrier member")
                     members.append(dict(id=tid, code=t["code"], direction=t["direction"], kind=t["kind"],

@@ -113,51 +113,79 @@ def gate_clear(R, labels, ldwne_arr=None):
     return out
 
 
-def live_windows(passages, cx, directions, over=None, clear=None, sigma=None, theta=0.5, start=None):
-    """Fit road cycles without clipping a split or inventing a reopening.
+MIN_OPEN = 20.0   # FOI 212: at least 20 s of fully open road before the next closure once a reopening occurs
 
-    The fourth output field marks unsupported road state, not a closure.
-    Such a span retains all the candidate trains. An unknown service class
-    cannot establish a documented exception to the one-per-direction rule.
+
+def live_windows(passages, cx, directions, over=None, clear=None, sigma=None, theta=0.5, start=None,
+                 confirmed=(), held_passage=None, allow_hold=True):
+    """Fit road cycles that satisfy CW-02/03/05 and predict them, rather than withholding the road state.
+
+    Cycles are built in order of first amber (trigger + offset, else passage - lead). A cycle opened by
+    train A may take ONE partner: the earliest later train of the opposite direction whose amber overlaps
+    A's closure (by more than the crossing gap, with probability >= theta), provided A clears before the
+    long-hold limit tmax. A same-direction train never joins (CW-02); it waits for the next cycle, so an
+    opposing train behind it can still share A's closure. No cycle has three trains.
+    The next cycle's first amber is no earlier than 20 s after the previous cycle is fully open (CW-03). A
+    train whose own amber would come sooner is treated as held at its protecting signal (queue timing,
+    CW-05): amber at open + reopen (cw3.1 frozen 30 s, never below 20 s) and passage no earlier than
+    amber + reclose_lead. Every train ID is kept.
+    A train without a known direction is never paired (it cannot be shown to be the opposing service).
+    A hold that moves the passage is written to held_passage[tid] so the published train ETA moves with the
+    barrier (CW-08). A train whose passage or trigger is already observed cannot be held: the conflict means the previous
+    cycle's end is wrong, so that cycle and the train become one unsupported span (CW-05, never asserted open).
+    allow_hold=False resolves every such conflict as an unsupported span (fallback; no train is delayed).
+    Returns [(start, end, [tids], unsupported)].
+    (cw3.1's forecaster only emits trains whose direction is N or S.)
     """
     p = par(cx, over)
     clear, sigma, start = clear or {}, sigma or {}, start or {}
-    candidates = []
+    held_passage = {} if held_passage is None else held_passage
+    confirmed = set(confirmed)
+    rem, passage = [], {}
     for t, tid in passages:
         tc = max(t, clear.get(tid, t))
-        candidates.append((start.get(tid, t-p["lead"]), tc+p["release"], tid, tc))
-    candidates.sort()
-    by_id = {tid: (s, e, tc) for s, e, tid, tc in candidates}
-    out, cur = [], None
-    for s, e, tid, tc in candidates:
-        if cur is None or s-cur[1] >= 20:
-            if cur is not None:
-                out.append((cur[0], cur[1], cur[2], cur[5]))
-            cur = [s, e, [tid], tc, sigma.get(tid, 5.0), False]
-            continue
-        cs, ce, ids, last_clear, sg, unsupported = cur
-        sd = math.hypot(sg, sigma.get(tid, 5.0))
-        pj = _phi((ce + p["gap"] - s) / sd) if sd > 0 else float(s < ce + p["gap"])
-        opposite = len(ids) == 1 and {directions.get(ids[0]), directions.get(tid)} == {"N", "S"}
-        # A clipped boundary isn't a reopening. Nor is it evidence that an
-        # ineligible group remains continuously closed. Don't move a train
-        # or pad the gap to make otherwise incompatible timings fit.
-        supported = not unsupported and opposite and pj >= theta and last_clear-cs < p["tmax"]
-        cur = [cs, max(ce, e), ids+[tid], max(last_clear, tc),
-               sigma.get(tid, 5.0) if e >= ce else sg, not supported]
-    if cur is not None:
-        out.append((cur[0], cur[1], cur[2], cur[5]))
-    # A marginal two-train hold can still have a supported point estimate:
-    # the next amber comes no later than the previous fully-open estimate.
-    # This never adds a new gap or changes a boundary, and cannot salvage a
-    # same-direction pair, a long hold, or a chain of three trains.
-    fitted = []
-    for s, e, ids, unsupported in out:
-        if unsupported and len(ids) == 2 and {directions.get(k) for k in ids} == {"N", "S"}:
-            first, second = sorted(ids, key=lambda k: (by_id[k][0], k))
-            s1, e1, clear1 = by_id[first]
-            s2 = by_id[second][0]
-            if s2 <= e1 and clear1 - s1 < p["tmax"]:
-                unsupported = False
-        fitted.append((s, e, ids, unsupported))
-    return fitted
+        passage[tid] = t
+        rem.append([start.get(tid, t - p["lead"]), tc, tid])
+    rem.sort()
+    out, prev_end = [], None
+    while rem:
+        s, tc, tid = rem.pop(0)
+        if prev_end is not None and s < prev_end + MIN_OPEN:
+            if tid in confirmed or not allow_hold:
+                a0, e0, ids0, _ = out.pop()
+                prev_end = max(e0, tc + p["release"])
+                out.append((a0, prev_end, ids0 + [tid], True))
+                continue
+            s = prev_end + max(MIN_OPEN, p["reopen"])   # queue reopening (cw3.1 frozen value)
+            shift = s + p["reclose_lead"] - passage[tid]   # the train itself passes >= reclose_lead after amber
+            if shift > 0:
+                held_passage[tid] = passage[tid] + shift
+                tc += shift
+        e = tc + p["release"]
+        ids, sg = [tid], sigma.get(tid, 5.0)
+        unsupported = False
+        if directions.get(tid) in ("N", "S") and tc - s < p["tmax"]:
+            for j, (s2, tc2, tid2) in enumerate(rem):
+                if s2 > e + 3 * math.hypot(sg, sigma.get(tid2, 5.0)) + abs(p["gap"]):
+                    break
+                if directions.get(tid2) not in ("N", "S"):
+                    continue
+                if directions.get(tid2) == directions.get(tid):
+                    continue
+                sd = math.hypot(sg, sigma.get(tid2, 5.0))
+                p_join = _phi((e + p["gap"] - s2) / sd) if sd > 0 else float(s2 < e + p["gap"])
+                if p_join >= theta:
+                    shift = s + p["reclose_lead"] - passage[tid2]
+                    if shift > 0:
+                        # the partner's own amber came during the enforced opening: it is held too (CW-08)
+                        if tid2 in confirmed or not allow_hold:
+                            break   # an observed passage cannot be delayed; it gets its own (unresolved) cycle
+                        held_passage[tid2] = passage[tid2] + shift
+                        tc2 += shift
+                    rem.pop(j)
+                    ids.append(tid2)
+                    e = max(e, tc2 + p["release"])
+                break
+        out.append((s, e, ids, unsupported))
+        prev_end = e
+    return out
