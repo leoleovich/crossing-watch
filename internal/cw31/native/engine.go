@@ -20,9 +20,10 @@ type Window struct {
 }
 
 type Result struct {
-	Epoch     int64
-	Available bool
-	Windows   map[string][]Window
+	Epoch             int64
+	Available         bool
+	Windows           map[string][]Window
+	CarriedDirections map[string]string // internal validation only
 }
 
 type Engine struct {
@@ -32,6 +33,7 @@ type Engine struct {
 	date    string
 	offset  int
 	day     *Day
+	dropout dropoutState
 }
 
 func NewEngine() (*Engine, error) {
@@ -67,10 +69,16 @@ func (e *Engine) Predict(ctx context.Context, req Request) (Result, error) {
 			return result, err
 		}
 		e.day, e.date, e.offset = day, date, req.UTCOffset
+		e.dropout = dropoutState{}
 	}
+	e.dropout.cancel(req)
 	if !req.Available || len(req.Trains) == 0 {
+		e.dropout.prune(req.Epoch)
 		return result, nil
 	}
+	real := req.Trains
+	trains, carries := e.dropout.restore(req)
+	req.Trains = trains
 	day := e.day
 	if err := day.Ingest(n, req.Trains, req.Routes, int64(req.UTCOffset)); err != nil {
 		return result, err
@@ -78,7 +86,23 @@ func (e *Engine) Predict(ctx context.Context, req Request) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
+	// Compute the headway estimates for actual input before adding the
+	// dropout forecasts. Stored rows must not move directly observed trains
+	// in the trajectory model.
+	active := day.State.ActiveIDs
+	if len(carries) > 0 {
+		day.State.ActiveIDs = make([]string, 0, len(real))
+		for _, id := range active {
+			if _, carried := carries[id]; !carried {
+				day.State.ActiveIDs = append(day.State.ActiveIDs, id)
+			}
+		}
+	}
 	cross := day.IssueForecast(n)
+	day.State.ActiveIDs = active
+	for id := range carries {
+		cross[id] = day.TrainForecast(n, id, nil)
+	}
 	directions := make(map[string]string, len(req.Trains))
 	byID := make(map[string]Train, len(req.Trains))
 	for _, t := range req.Trains {
@@ -102,8 +126,18 @@ func (e *Engine) Predict(ctx context.Context, req Request) (Result, error) {
 		available bool
 	}
 	arrivals := make(map[string]arrivalPrediction)
-	raw, held := GateForecast(GateInput{
-		Issue: n, Directions: directions, Forecasts: cross, Stamps: asOf, Over: e.params, Theta: e.theta,
+	allowed := make(map[string]map[string]bool, len(carries))
+	for id, choices := range carries {
+		allowed[id] = map[string]bool{}
+		for cx, cap := range choices {
+			if q, ok := cross[id][Key{"cx", cx}]; ok && q[0] >= n-25 && q[0] <= float64(cap+int64(req.UTCOffset))+45 {
+				allowed[id][cx] = true
+			}
+		}
+	}
+	gateInput := GateInput{
+		CarryCrossings: allowed,
+		Issue:          n, Directions: directions, Forecasts: cross, Stamps: asOf, Over: e.params, Theta: e.theta,
 		PredictArrival: func(tid string) (float64, bool) {
 			if v, ok := arrivals[tid]; ok {
 				return v.time, v.available
@@ -113,13 +147,33 @@ func (e *Engine) Predict(ctx context.Context, req Request) (Result, error) {
 			arrivals[tid] = arrivalPrediction{q[0], ok}
 			return q[0], ok
 		},
-	})
+	}
+	raw, held := GateForecast(gateInput)
+	if hasCarriedConflict(raw, carries) {
+		// If stale evidence cannot be reconciled, it must not blanket
+		// out a supported forecast for the real trains.
+		for id := range carries {
+			delete(directions, id)
+		}
+		carries = nil
+		raw, held = GateForecast(gateInput)
+	}
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	return serializeForecast(req.Epoch, req.UTCOffset, raw, held, cross, byID, func(id, cx string) (float64, bool) {
+	result, err := serializeForecast(req.Epoch, req.UTCOffset, raw, held, cross, byID, func(id, cx string) (float64, bool) {
 		return VisiblePassage(directions[id], cx, asOf[id])
 	})
+	if err == nil {
+		for id := range carries {
+			if result.CarriedDirections == nil {
+				result.CarriedDirections = map[string]string{}
+			}
+			result.CarriedDirections[id] = directions[id]
+		}
+		e.dropout.observe(req.Epoch, req.UTCOffset, real, result, asOf)
+	}
+	return result, err
 }
 
 func serializeForecast(epoch int64, offset int, raw map[string][]GateWindow, held map[string]map[string]float64,

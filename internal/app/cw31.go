@@ -10,11 +10,13 @@ import (
 )
 
 type cw31Request struct {
-	UTCOffset int               `json:"utcOffset,omitempty"`
-	Epoch     int64             `json:"epoch"`
-	Available bool              `json:"available"`
-	Trains    []TrainDiagnostic `json:"trains"`
-	Routes    map[string][]Stop `json:"routes,omitempty"`
+	UTCOffset    int               `json:"utcOffset,omitempty"`
+	Epoch        int64             `json:"epoch"`
+	Available    bool              `json:"available"`
+	Trains       []TrainDiagnostic `json:"trains"`
+	Routes       map[string][]Stop `json:"routes,omitempty"`
+	Cancelled    []string          `json:"-"`
+	ExcludeCarry []string          `json:"-"`
 }
 
 type cw31Response struct {
@@ -49,7 +51,7 @@ func nativeRequest(req cw31Request) native.Request {
 		}
 		return out
 	}
-	out := native.Request{Epoch: req.Epoch, UTCOffset: req.UTCOffset, Available: req.Available,
+	out := native.Request{Epoch: req.Epoch, UTCOffset: req.UTCOffset, Available: req.Available, Cancelled: req.Cancelled, ExcludeCarry: req.ExcludeCarry,
 		Trains: make([]native.Train, 0, len(req.Trains)), Routes: make(map[string][]native.Stop, len(req.Routes))}
 	for _, t := range req.Trains {
 		v := native.Train{ID: t.ID, Code: t.Code, Direction: t.Direction, Kind: t.Kind, Origin: t.Origin, Destination: t.Destination,
@@ -108,10 +110,14 @@ func (f *cw31Engine) predict(ctx context.Context, request cw31Request) (cw31Resp
 		return cw31Response{}, fmt.Errorf("cw3.1: %w", err)
 	}
 	r := nativeResponse(src)
-	return r, validateCW31(r, request)
+	return r, validateCW31WithCarry(r, request, src.CarriedDirections)
 }
 
 func validateCW31(v cw31Response, req cw31Request) error {
+	return validateCW31WithCarry(v, req, nil)
+}
+
+func validateCW31WithCarry(v cw31Response, req cw31Request, retained map[string]string) error {
 	if !v.Available {
 		return nil
 	}
@@ -121,6 +127,12 @@ func validateCW31(v cw31Response, req cw31Request) error {
 	byID := map[string]TrainDiagnostic{}
 	for _, t := range req.Trains {
 		byID[t.ID] = t
+	}
+	for id, dir := range retained {
+		if _, ok := byID[id]; ok || (dir != "N" && dir != "S") {
+			return errors.New("invalid cw3.1 carried identity")
+		}
+		byID[id] = TrainDiagnostic{ID: id, Direction: dir}
 	}
 	for _, c := range crossings {
 		windows, ok := v.Windows[c.ID]

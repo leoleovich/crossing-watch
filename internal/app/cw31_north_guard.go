@@ -28,6 +28,7 @@ func cw31FilterCurrentOnlyGhosts(req cw31Request) cw31Request {
 	var kept []TrainDiagnostic
 	for i, t := range req.Trains {
 		if cw31CurrentOnlyNorthOfCorridor(t, req.Epoch) {
+			req.ExcludeCarry = append(req.ExcludeCarry, t.ID)
 			if kept == nil {
 				kept = make([]TrainDiagnostic, 0, len(req.Trains)-1)
 				kept = append(kept, req.Trains[:i]...)

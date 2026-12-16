@@ -112,3 +112,20 @@ func TestCW31CycleContract(t *testing.T) {
 		})
 	}
 }
+
+func TestDropoutValidatorAllowsOnlyAuthorizedIdentityAndDirection(t *testing.T) {
+	n := int64(10000)
+	in := cw31Request{Epoch: n, Available: true, Trains: []TrainDiagnostic{{ID: "real", Direction: "N"}}}
+	out := cw31Response{Available: true, Windows: map[string][]Window{}}
+	for _, c := range crossings {
+		out.Windows[c.ID] = nil
+	}
+	out.Windows["lansdowne"] = []Window{{Start: n + 60, End: n + 150, NominalCount: 1,
+		Trains: []Train{{ID: "carried", Direction: "S", ETA: n + 120}}}}
+	if validateCW31(out, in) == nil || validateCW31WithCarry(out, in, map[string]string{"carried": "N"}) == nil {
+		t.Fatal("accepted unknown or wrong-direction carried train")
+	}
+	if err := validateCW31WithCarry(out, in, map[string]string{"carried": "S"}); err != nil {
+		t.Fatalf("rejected permitted carried identity: %v", err)
+	}
+}

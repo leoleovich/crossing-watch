@@ -179,13 +179,14 @@ func (s *Store) poll(ctx context.Context) {
 	}
 	t := s.tracker
 	type boardResult struct {
-		code string
-		rows []Row
-		err  error
+		code      string
+		rows      []Row
+		cancelled []string
+		err       error
 	}
 	bc := make(chan boardResult, len(stations))
 	for k := range stations {
-		go func(code string) { r, e := fetch(ctx, code); bc <- boardResult{code, r, e} }(k)
+		go func(code string) { r, cs, e := fetch(ctx, code); bc <- boardResult{code, r, cs, e} }(k)
 	}
 	type curResult struct {
 		rows []Current
@@ -194,6 +195,7 @@ func (s *Store) poll(ctx context.Context) {
 	cc := make(chan curResult, 1)
 	go func() { r, e := fetchCurrent(ctx); cc <- curResult{r, e} }()
 	rows := []Row{}
+	var cancelled []string
 	good, errs := []string{}, []string{}
 	for range stations {
 		r := <-bc
@@ -203,6 +205,7 @@ func (s *Store) poll(ctx context.Context) {
 		} else {
 			good = append(good, r.code)
 			rows = append(rows, r.rows...)
+			cancelled = append(cancelled, r.cancelled...)
 		}
 	}
 	cur := <-cc
@@ -305,7 +308,7 @@ func (s *Store) poll(ctx context.Context) {
 			}
 		}
 		v, err := s.cw31.predict(ctx, cw31Request{Epoch: now, Available: !primaryFeedInterrupted(snap) && (len(rows) > 0 || len(cur.rows) > 0),
-			Trains: diag.Trains, Routes: routes})
+			Trains: diag.Trains, Routes: routes, Cancelled: cancelled})
 		if err != nil || !v.Available {
 			snap.Mode = "unavailable"
 			snap.Windows = nil

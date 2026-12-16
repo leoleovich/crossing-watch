@@ -76,3 +76,12 @@ func TestSandymountDwell(t *testing.T) {
 		}
 	}
 }
+
+func TestBoardCancellationSuppliesExactServiceToDropoutGuard(t *testing.T) {
+	ref := time.Date(2026, 12, 9, 9, 0, 0, 0, dublin)
+	b := []byte(`<ArrayOfObjStationData><objStationData><Traincode>E901</Traincode><Traindate>09 Dec 2026</Traindate><Servertime>2026-12-09T09:00:00</Servertime><Status>Cancelled</Status></objStationData><objStationData><Traincode>E902</Traincode><Traindate>09 Dec 2026</Traindate><Servertime>2026-12-09T08:55:00</Servertime><Status>Cancelled</Status></objStationData></ArrayOfObjStationData>`)
+	rows, notices, err := parseBoardUpdates(b, "LDWNE", ref)
+	if err != nil || len(rows) != 0 || len(notices) != 1 || notices[0] != "E901|09 Dec 2026" {
+		t.Fatalf("parseBoardUpdates: rows=%v notices=%v error=%v", rows, notices, err)
+	}
+}

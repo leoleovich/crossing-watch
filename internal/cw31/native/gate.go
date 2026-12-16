@@ -202,6 +202,7 @@ type GateInput struct {
 	Forecasts      map[string]map[Key]Estimate
 	Stamps         map[string]map[Key]float64
 	PredictArrival func(tid string) (float64, bool)
+	CarryCrossings map[string]map[string]bool // optional restriction for carried train IDs
 	Over           map[string]map[string]float64
 	Theta          float64
 }
@@ -283,6 +284,9 @@ func prepareGate(in GateInput) preparedGate {
 	for _, cx := range CrossingOrder {
 		p.params[cx] = crossingGateParams(cx, in.Over)
 		for _, id := range p.ids {
+			if allowed, carried := in.CarryCrossings[id]; carried && !allowed[cx] {
+				continue
+			}
 			dn := in.Directions[id]
 			st := in.Stamps[id]
 			fc := in.Forecasts[id]

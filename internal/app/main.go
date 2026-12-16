@@ -129,17 +129,29 @@ func boardSourceTime(value string) time.Time {
 }
 
 func parseBoard(data []byte, code string, now time.Time) ([]Row, error) {
+	rows, _, err := parseBoardUpdates(data, code, now)
+	return rows, err
+}
+
+func parseBoardUpdates(data []byte, code string, now time.Time) ([]Row, []string, error) {
 	var b Board
 	if e := xml.Unmarshal(data, &b); e != nil {
-		return nil, e
+		return nil, nil, e
 	}
 	out := []Row{}
+	var cancelled []string
 	var newest time.Time
 	for _, r := range b.Rows {
 		if t := boardSourceTime(r.ServerTime); t.After(newest) {
 			newest = t
 		}
-		if r.Code == "" || strings.Contains(strings.ToLower(r.Status), "cancel") {
+		if r.Code == "" {
+			continue
+		}
+		if strings.Contains(strings.ToLower(r.Status), "cancel") {
+			if strings.TrimSpace(r.Date) != "" && math.Abs(boardSourceTime(r.ServerTime).Sub(now).Seconds()) <= 180 {
+				cancelled = append(cancelled, trainID(r.Code, r.Date, now.Unix()))
+			}
 			continue
 		}
 		due, e := strconv.Atoi(r.Due)
@@ -169,9 +181,9 @@ func parseBoard(data []byte, code string, now time.Time) ([]Row, error) {
 		out = append(out, r)
 	}
 	if !newest.IsZero() && math.Abs(newest.Sub(now).Seconds()) > 180 {
-		return nil, fmt.Errorf("stale feed timestamp")
+		return nil, nil, fmt.Errorf("stale feed timestamp")
 	}
-	return out, nil
+	return out, cancelled, nil
 }
 func norm(s string) string {
 	return strings.Map(func(r rune) rune {
@@ -198,25 +210,25 @@ func side(s string) string {
 
 var client = &http.Client{Timeout: 9 * time.Second}
 
-func fetch(ctx context.Context, code string) ([]Row, error) {
+func fetch(ctx context.Context, code string) ([]Row, []string, error) {
 	req, e := http.NewRequestWithContext(ctx, "GET", api+"?StationCode="+url.QueryEscape(code), nil)
 	if e != nil {
-		return nil, e
+		return nil, nil, e
 	}
 	req.Header.Set("User-Agent", "CrossingWatch/0.5 personal journey planner")
 	resp, e := client.Do(req)
 	if e != nil {
-		return nil, e
+		return nil, nil, e
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+		return nil, nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	data, e := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 	if e != nil {
-		return nil, e
+		return nil, nil, e
 	}
-	return parseBoard(data, code, time.Now())
+	return parseBoardUpdates(data, code, time.Now())
 }
 
 const forecastFallbackMaxAge = 5 * 60 // seconds from the original healthy forecast

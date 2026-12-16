@@ -66,11 +66,13 @@ func orderedKeys[V any](m map[string]V) []string {
 }
 
 type Request struct {
-	Epoch     int64
-	UTCOffset int
-	Available bool
-	Trains    []Train
-	Routes    map[string][]Stop
+	Epoch        int64
+	UTCOffset    int
+	Available    bool
+	Trains       []Train
+	Routes       map[string][]Stop
+	Cancelled    []string // explicit cancellation notices, keyed by service ID
+	ExcludeCarry []string // input deliberately filtered by the caller
 }
 
 type Train struct {
