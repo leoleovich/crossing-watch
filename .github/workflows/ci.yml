@@ -29,8 +29,6 @@ jobs:
         run: go test -race ./...
       - name: Go vet
         run: go vet ./...
-      - name: Python forecast regression tests
-        run: python3 -B -m unittest discover -s testdata -p "cw31_*_test.py"
       - name: UI regression tests
         run: node --test testdata/barrier-ui.test.cjs
       - name: Deployment script tests

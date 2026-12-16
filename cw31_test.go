@@ -2,19 +2,19 @@ package main
 
 import (
 	"context"
-	"os/exec"
 	"testing"
 	"time"
 )
 
-func TestCW31WorkerFeedOutageAndLive(t *testing.T) {
+func TestCW31NativeFeedOutageAndLive(t *testing.T) {
+	// No executables are on PATH; forecasts must run inside this process.
+	t.Setenv("PATH", t.TempDir())
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	f, err := newCW31(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.close()
 	n := time.Date(2026, 12, 14, 11, 0, 0, 0, time.UTC).Unix()
 	id := "E818|14 Dec 2026"
 	train := TrainDiagnostic{
@@ -110,12 +110,5 @@ func TestCW31CycleContract(t *testing.T) {
 				t.Fatalf("valid=%v with error %v", tc.valid, err)
 			}
 		})
-	}
-}
-
-func TestCW31PhysicalCycleRegressions(t *testing.T) {
-	out, err := exec.Command("python3", "-IB", "testdata/cw31_gate_cycles_test.py").CombinedOutput()
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
 	}
 }

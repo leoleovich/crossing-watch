@@ -1,21 +1,13 @@
 package main
 
 import (
-	"bufio"
 	"context"
-	"embed"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"time"
-)
 
-//go:embed internal/cw31/runtime/*.py internal/cw31/runtime/*.json internal/cw31/runtime/history.xz
-var cw31Files embed.FS
+	"crossingwatch/internal/cw31/native"
+)
 
 type cw31Request struct {
 	UTCOffset int               `json:"utcOffset,omitempty"`
@@ -29,161 +21,94 @@ type cw31Response struct {
 	Epoch     int64               `json:"epoch"`
 	Available bool                `json:"available"`
 	Windows   map[string][]Window `json:"windows"`
-	Error     string              `json:"error"`
-	Ready     bool                `json:"ready"`
 }
 
-type cw31Worker struct {
-	dir    string
-	python string
-	cmd    *exec.Cmd
-	in     io.WriteCloser
-	out    *bufio.Scanner
+type cw31Engine struct{ model *native.Engine }
+
+// All predictions and live model state belong to the polling goroutine.
+func newCW31(ctx context.Context) (*cw31Engine, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	model, err := native.NewEngine()
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return &cw31Engine{model: model}, nil
 }
 
-// All calls belong to the polling goroutine after startup.
-func newCW31(ctx context.Context) (*cw31Worker, error) {
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		return nil, err
-	}
-	dir, err := os.MkdirTemp("", "crossing-watch-cw31-")
-	if err != nil {
-		return nil, err
-	}
-	f := &cw31Worker{dir: dir, python: py}
-	es, err := cw31Files.ReadDir("internal/cw31/runtime")
-	if err != nil {
-		f.close()
-		return nil, err
-	}
-	for _, e := range es {
-		b, err := cw31Files.ReadFile("internal/cw31/runtime/" + e.Name())
-		if err == nil {
-			err = os.WriteFile(filepath.Join(dir, e.Name()), b, 0600)
+func nativeRequest(req cw31Request) native.Request {
+	stops := func(src []Stop) []native.Stop {
+		out := make([]native.Stop, 0, len(src))
+		for _, s := range src {
+			out = append(out, native.Stop{Code: s.Code, Kind: s.Kind, Order: s.Order,
+				Arrival: s.Arrival, Departure: s.Departure, ScheduledA: s.ScheduledA, ScheduledD: s.ScheduledD})
 		}
-		if err != nil {
-			f.close()
-			return nil, err
+		return out
+	}
+	out := native.Request{Epoch: req.Epoch, UTCOffset: req.UTCOffset, Available: req.Available,
+		Trains: make([]native.Train, 0, len(req.Trains)), Routes: make(map[string][]native.Stop, len(req.Routes))}
+	for _, t := range req.Trains {
+		v := native.Train{ID: t.ID, Code: t.Code, Direction: t.Direction, Kind: t.Kind, Origin: t.Origin, Destination: t.Destination,
+			State: t.State, LastLocation: t.LastLocation, CurrentStatus: t.CurrentStatus,
+			LastDetail: t.LastDetail, LastCurrent: t.LastCurrent, LastEvent: t.LastEvent, LastBoard: t.LastBoard,
+			DelaySeconds: t.DelaySeconds, DwellSeconds: t.DwellSeconds, ReportedLat: t.ReportedLat, ReportedLon: t.ReportedLon,
+			MovementEmpty: t.MovementEmpty, Stops: stops(t.Stops), Boards: make([]native.Board, 0, len(t.Boards))}
+		for _, b := range t.Boards {
+			v.Boards = append(v.Boards, native.Board{Station: b.Station, SourceTime: b.SourceTime, LastLocation: b.LastLocation,
+				Seen: b.Seen, ExpectedArrival: b.ExpectedArrival, ExpectedDeparture: b.ExpectedDeparture})
 		}
+		out.Trains = append(out.Trains, v)
 	}
-	if err = f.start(ctx); err != nil {
-		f.close()
-		return nil, err
+	for id, r := range req.Routes {
+		out.Routes[id] = stops(r)
 	}
-	return f, nil
+	return out
 }
 
-func (f *cw31Worker) start(ctx context.Context) error {
-	cmd := exec.Command(f.python, "-IB", filepath.Join(f.dir, "worker.py"))
-	cmd.Dir = f.dir
-	cmd.Env = []string{"LANG=C.UTF-8", "TZ=UTC"}
-	in, err := cmd.StdinPipe()
-	if err != nil {
-		return err
+func nativeResponse(src native.Result) cw31Response {
+	if !src.Available {
+		return cw31Response{Epoch: src.Epoch}
 	}
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		in.Close()
-		return err
-	}
-	cmd.Stderr = os.Stderr
-	if err := cmd.Start(); err != nil {
-		in.Close()
-		return err
-	}
-	f.cmd, f.in, f.out = cmd, in, bufio.NewScanner(out)
-	f.out.Buffer(make([]byte, 65536), 4<<20)
-	r, err := f.exchange(ctx, nil)
-	if err != nil {
-		return err
-	}
-	if !r.Ready {
-		f.stop()
-		return errors.New("cw3.1 worker did not report readiness")
-	}
-	return nil
-}
-
-func (f *cw31Worker) stop() {
-	if f.cmd != nil {
-		f.in.Close()
-		f.cmd.Process.Kill()
-		f.cmd.Wait()
-		f.cmd = nil
-	}
-}
-
-func (f *cw31Worker) close() { f.stop(); os.RemoveAll(f.dir) }
-
-func (f *cw31Worker) exchange(ctx context.Context, payload []byte) (cw31Response, error) {
-	type result struct {
-		r   cw31Response
-		err error
-	}
-	ch := make(chan result, 1)
-	in, out := f.in, f.out
-	go func() {
-		var v cw31Response
-		if payload != nil {
-			if _, err := in.Write(append(payload, '\n')); err != nil {
-				ch <- result{v, err}
-				return
+	r := cw31Response{Epoch: src.Epoch, Available: true, Windows: make(map[string][]Window, len(src.Windows))}
+	for cx, ws := range src.Windows {
+		out := make([]Window, 0, len(ws))
+		for _, w := range ws {
+			v := Window{Start: w.Start, End: w.End, RiskStart: w.Start, RiskEnd: w.End,
+				EstimatedBreakBefore: w.EstimatedBreakBefore, GateForecastUnavailable: w.Unavailable}
+			ts := make([]Train, 0, len(w.Members))
+			for _, m := range w.Members {
+				ts = append(ts, Train{ID: m.ID, Code: m.Code, Direction: m.Direction, Kind: m.Kind, ETA: m.ETA,
+					Uncertainty: m.Uncertainty, Basis: "cw3.1"})
 			}
-		}
-		if !out.Scan() {
-			err := out.Err()
-			if err == nil {
-				err = io.ErrUnexpectedEOF
+			if w.Unavailable {
+				v.Trains = []Train{}
+				v.CandidateTrains = ts
+			} else {
+				v.Trains = ts
+				v.NominalCount = len(ts)
 			}
-			ch <- result{v, err}
-			return
+			out = append(out, v)
 		}
-		err := json.Unmarshal(out.Bytes(), &v)
-		ch <- result{v, err}
-	}()
-	select {
-	case v := <-ch:
-		if v.err != nil {
-			f.stop()
-		}
-		return v.r, v.err
-	case <-ctx.Done():
-		f.stop()
-		<-ch
-		return cw31Response{}, ctx.Err()
+		r.Windows[cx] = out
 	}
+	return r
 }
 
-func (f *cw31Worker) predict(ctx context.Context, request cw31Request) (cw31Response, error) {
+func (f *cw31Engine) predict(ctx context.Context, request cw31Request) (cw31Response, error) {
 	request = cw31FilterCurrentOnlyGhosts(request)
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	if f.cmd == nil {
-		if err := f.start(ctx); err != nil {
-			return cw31Response{}, err
-		}
-	}
 	_, request.UTCOffset = time.Unix(request.Epoch, 0).In(dublin).Zone()
-	b, err := json.Marshal(request)
+	src, err := f.model.Predict(ctx, nativeRequest(request))
 	if err != nil {
-		return cw31Response{}, err
+		return cw31Response{}, fmt.Errorf("cw3.1: %w", err)
 	}
-	v, err := f.exchange(ctx, b)
-	if err != nil {
-		return v, err
-	}
-	if v.Error != "" {
-		return v, fmt.Errorf("cw3.1: %s", v.Error)
-	}
-	if v.Epoch != request.Epoch {
-		f.stop()
-		return v, errors.New("cw3.1 issue clock mismatch")
-	}
-	if err := validateCW31(v, request); err != nil {
-		return v, err
-	}
-	return v, nil
+	r := nativeResponse(src)
+	return r, validateCW31(r, request)
 }
 
 func validateCW31(v cw31Response, req cw31Request) error {

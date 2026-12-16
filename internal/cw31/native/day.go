@@ -1,0 +1,749 @@
+package native
+
+import (
+	"fmt"
+	"math"
+	"sort"
+	"strings"
+	"time"
+)
+
+// The in-process forecast clock uses Dublin wall time represented as a Unix
+// number, just as the frozen model did. At is availability, not event time.
+type Stamp struct {
+	At, Time float64
+}
+
+type BoardObservation struct {
+	SourceTime   float64
+	LastLocation string
+}
+
+type TrainMeta struct {
+	Code, Direction, Kind, Origin, Destination string
+}
+
+type TrainState struct {
+	Status          string
+	Lat, LastDetail float64
+	MovementEmpty   bool
+}
+
+// Schedule values in a Route are offsets from the service day's midnight.
+type Route struct {
+	Seq      []string
+	Schedule map[string][2]float64
+}
+
+// A snapshot's boards contribute two independently selected observations:
+// latest source time (even if it has no location text) and latest usable
+// location text. Keep the first record when source times are tied.
+type boardEvidence struct {
+	Latest         float64
+	LatestLocation BoardObservation
+}
+
+type BoardIssue struct {
+	At   float64
+	IDs  []string
+	Rows map[string]boardEvidence
+}
+
+type State struct {
+	ActiveIDs []string
+	Current   map[string]TrainState
+	Meta      map[string]TrainMeta
+	Boards    []BoardIssue
+	Schedule  map[string]map[string][2]float64
+	KindOrder map[string][]string
+	Stamps    map[string]map[Key][]Stamp
+	StampIDs  []string
+}
+
+func NewState() *State {
+	s := &State{}
+	s.init()
+	return s
+}
+
+func (s *State) init() {
+	if s.Current == nil {
+		s.Current = make(map[string]TrainState)
+	}
+	if s.Meta == nil {
+		s.Meta = make(map[string]TrainMeta)
+	}
+	if s.Schedule == nil {
+		s.Schedule = make(map[string]map[string][2]float64)
+	}
+	if s.KindOrder == nil {
+		s.KindOrder = make(map[string][]string)
+	}
+	if s.Stamps == nil {
+		s.Stamps = make(map[string]map[Key][]Stamp)
+	}
+}
+
+type Day struct {
+	State        *State
+	Routes       map[string]Route
+	Zero         float64
+	HistoryDates []string
+	forecaster   *Forecaster
+	same         *sameDay
+	names        map[string]string
+	originLag    map[[2]string][]float64
+}
+
+func NewDay(date string, history *History, states ...*State) (*Day, error) {
+	current, err := time.Parse(time.DateOnly, date)
+	if err != nil {
+		return nil, err
+	}
+	if history == nil {
+		return nil, fmt.Errorf("missing public movement history")
+	}
+	weekday := func(t time.Time) bool {
+		return t.Weekday() != time.Saturday && t.Weekday() != time.Sunday
+	}
+	d := &Day{
+		Routes: make(map[string]Route), Zero: float64(current.Unix()),
+		names: history.Names, originLag: make(map[[2]string][]float64),
+	}
+	if len(states) > 0 && states[0] != nil {
+		d.State = states[0]
+		d.State.init()
+	} else {
+		d.State = NewState()
+	}
+	dates := make([]string, 0, len(history.Dates))
+	for _, prev := range history.Dates {
+		if prev >= date {
+			continue
+		}
+		when, err := time.Parse(time.DateOnly, prev)
+		if err != nil {
+			return nil, err
+		}
+		if !weekday(current) || weekday(when) {
+			dates = append(dates, prev)
+		}
+	}
+	sort.Strings(dates)
+	if len(dates) > 26 {
+		dates = dates[len(dates)-26:]
+	}
+	var trips []*Trip
+	for _, prev := range dates {
+		hist, err := history.Day(prev)
+		if err != nil {
+			return nil, err
+		}
+		if len(hist) == 0 {
+			continue
+		}
+		d.HistoryDates = append(d.HistoryDates, prev)
+		when, _ := time.Parse(time.DateOnly, prev) // checked when choosing dates above
+		midnight := float64(when.Unix())
+		for _, train := range hist {
+			route := Route{Seq: make([]string, 0, len(train.Stops)), Schedule: make(map[string][2]float64, len(train.Stops))}
+			ev := make(map[Key]float64, len(train.Stops)*2)
+			origins := make(map[string]bool, len(train.Stops))
+			for _, stop := range train.Stops {
+				c := stop.Code
+				route.Seq = append(route.Seq, c)
+				route.Schedule[c] = [2]float64{nonzeroSub(stop.ScheduledA, midnight), nonzeroSub(stop.ScheduledD, midnight)}
+				if stop.Arrival != 0 {
+					ev[Key{c, "A"}] = stop.Arrival
+				}
+				if stop.Departure != 0 {
+					ev[Key{c, "D"}] = stop.Departure
+					if stop.ScheduledD != 0 && !origins[c] {
+						key := [2]string{train.Code, c}
+						d.originLag[key] = append(d.originLag[key], stop.Departure-stop.ScheduledD)
+						origins[c] = true
+					}
+				}
+			}
+			d.Routes[train.Code] = route
+			if train.Direction != "" && len(ev) >= 4 {
+				trips = append(trips, NewTrip(train.ID, train.Direction, trainKind(train.Code), route.Seq, ev, nil))
+			}
+		}
+	}
+	if len(d.HistoryDates) < 10 {
+		return nil, fmt.Errorf("not enough public movement history")
+	}
+	d.forecaster = NewForecaster(trips)
+	return d, nil
+}
+
+func nonzeroSub(t, x float64) float64 {
+	if t == 0 {
+		return 0
+	}
+	return t - x
+}
+
+func firstNonzero(a, b float64) float64 {
+	if a != 0 {
+		return a
+	}
+	return b
+}
+
+func serviceCode(id string) string {
+	code, _, _ := strings.Cut(id, "|")
+	return code
+}
+
+func trainKind(code string) string {
+	if strings.HasPrefix(code, "E") {
+		return "DART"
+	}
+	return "other"
+}
+
+// Ingest preserves the queue's order of issue availability and remembers only
+// revisions that could actually have been seen at the current poll.
+func (d *Day) Ingest(n float64, trains []Train, routes map[string][]Stop, utcOffset int64) error {
+	s := d.State
+	if len(s.Boards) != 0 && n <= s.Boards[len(s.Boards)-1].At {
+		return fmt.Errorf("non-increasing issue clock")
+	}
+	wall := func(t int64) float64 {
+		if t == 0 {
+			return 0
+		}
+		return float64(t + utcOffset)
+	}
+	tt := append([]Train(nil), trains...)
+	sort.SliceStable(tt, func(i, j int) bool { return tt[i].ID < tt[j].ID })
+	s.Current = make(map[string]TrainState, len(tt))
+	b := BoardIssue{At: n, IDs: make([]string, 0, len(tt)), Rows: make(map[string]boardEvidence, len(tt))}
+	for _, t := range tt {
+		id := t.ID
+		if _, ok := s.Current[id]; !ok {
+			b.IDs = append(b.IDs, id)
+		}
+		if _, ok := s.Meta[id]; !ok {
+			s.Meta[id] = TrainMeta{t.Code, t.Direction, t.Kind, t.Origin, t.Destination}
+		}
+		s.Current[id] = TrainState{Status: t.CurrentStatus, Lat: t.ReportedLat, LastDetail: wall(t.LastDetail), MovementEmpty: t.MovementEmpty}
+		b.Rows[id] = compactBoards(t.Boards)
+		sched := s.Schedule[id]
+		kinds := s.KindOrder[id]
+		for _, stop := range t.Stops {
+			c := stop.Code
+			if !containsString(kinds, c) {
+				kinds = append(kinds, c)
+			}
+			sa, sd := wall(stop.ScheduledA), wall(stop.ScheduledD)
+			if sa != 0 || sd != 0 {
+				if sched == nil {
+					sched = make(map[string][2]float64)
+				}
+				sched[c] = [2]float64{firstNonzero(sa, sd), firstNonzero(sd, sa)}
+			}
+			for i, v := range [2]float64{wall(stop.Arrival), wall(stop.Departure)} {
+				if v == 0 || v > n+5 {
+					continue
+				}
+				target := Key{c, [2]string{"A", "D"}[i]}
+				stamps := s.Stamps[id]
+				if stamps == nil {
+					stamps = make(map[Key][]Stamp)
+					s.Stamps[id] = stamps
+					s.StampIDs = append(s.StampIDs, id)
+				}
+				history := stamps[target]
+				dupe := false
+				for _, prev := range history {
+					if prev.Time == v {
+						dupe = true
+						break
+					}
+				}
+				if !dupe {
+					stamps[target] = append(history, Stamp{n, v})
+				}
+			}
+		}
+		s.KindOrder[id] = kinds
+		if sched != nil {
+			s.Schedule[id] = sched
+		}
+		if route := routes[id]; len(route) != 0 {
+			route = append([]Stop(nil), route...)
+			sort.SliceStable(route, func(i, j int) bool {
+				if route[i].Order == route[j].Order {
+					return route[i].Code < route[j].Code
+				}
+				return route[i].Order < route[j].Order
+			})
+			r := Route{Seq: make([]string, 0, len(route)), Schedule: make(map[string][2]float64, len(route))}
+			for _, stop := range route {
+				c := stop.Code
+				if _, ok := r.Schedule[c]; !ok {
+					r.Seq = append(r.Seq, c)
+				}
+				r.Schedule[c] = [2]float64{nonzeroSub(wall(stop.ScheduledA), d.Zero), nonzeroSub(wall(stop.ScheduledD), d.Zero)}
+			}
+			d.Routes[t.Code] = r
+		}
+	}
+	s.ActiveIDs = b.IDs
+	s.Boards = append(s.Boards, b)
+	d.same = nil
+	return nil
+}
+
+func compactBoards(rows []Board) boardEvidence {
+	e := boardEvidence{}
+	for _, row := range rows {
+		if len(row.SourceTime) < 19 {
+			continue
+		}
+		at, err := time.Parse("2006-01-02T15:04:05", row.SourceTime[:19])
+		if err != nil || at.Unix() == 0 {
+			continue
+		}
+		src := float64(at.Unix())
+		if e.Latest == 0 || src > e.Latest {
+			e.Latest = src
+		}
+		if row.LastLocation != "" && (e.LatestLocation.SourceTime == 0 || src > e.LatestLocation.SourceTime) {
+			e.LatestLocation = BoardObservation{SourceTime: src, LastLocation: row.LastLocation}
+		}
+	}
+	return e
+}
+
+func containsString(seq []string, v string) bool {
+	for _, c := range seq {
+		if c == v {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *Day) seqOf(id string) []string {
+	if r, ok := d.Routes[serviceCode(id)]; ok {
+		return r.Seq
+	}
+	seq := append([]string(nil), d.State.KindOrder[id]...)
+	north := d.State.Meta[id].Direction == "N"
+	sort.SliceStable(seq, func(i, j int) bool {
+		if north {
+			return ST[seq[i]] > ST[seq[j]]
+		}
+		return ST[seq[i]] < ST[seq[j]]
+	})
+	return seq
+}
+
+func eventPosition(seq []string, key Key) int {
+	for i, c := range seq {
+		if c == key.Code {
+			r := 2 * i
+			if key.Event == "D" {
+				r++
+			}
+			return r
+		}
+	}
+	return -1
+}
+
+func (d *Day) schedStep(id string, seq []string, p0, p1 int) float64 {
+	r, ok := d.Routes[serviceCode(id)]
+	if !ok {
+		return 180
+	}
+	getTime := func(p int) float64 {
+		ad := r.Schedule[seq[p/2]]
+		return firstNonzero(ad[p%2], ad[1-p%2])
+	}
+	a, b := getTime(p0), getTime(p1)
+	if a == 0 || b == 0 {
+		return 180
+	}
+	return math.Max(30, b-a)
+}
+
+type boardLast struct {
+	text          string
+	firstReported float64
+	position      int
+}
+
+type evidenceBound struct {
+	at float64
+	k  Key
+	hi float64
+}
+
+type tripAnchorIndex struct {
+	direction string
+	key       Key
+}
+
+type nearTrip struct {
+	time float64
+	t    *Trip
+}
+
+type sameDay struct {
+	ev    map[string]map[Key][]Stamp
+	bound map[string][]evidenceBound
+	index map[tripAnchorIndex][]nearTrip
+}
+
+// RebuildSameDay applies board transition logic to the actual issue history,
+// before forming the same-day index. Board clues are kept separate from
+// track-circuit stamps and thus cannot become observed gate triggers.
+func (d *Day) RebuildSameDay() {
+	s := d.State
+	sd := &sameDay{ev: make(map[string]map[Key][]Stamp, len(s.Stamps)), bound: make(map[string][]evidenceBound), index: make(map[tripAnchorIndex][]nearTrip)}
+	order := make([]string, 0, len(s.Stamps))
+	ensure := func(id string) map[Key][]Stamp {
+		r := sd.ev[id]
+		if r == nil {
+			r = make(map[Key][]Stamp)
+			sd.ev[id] = r
+			order = append(order, id)
+		}
+		return r
+	}
+	past := append([]string(nil), s.StampIDs...)
+	if len(past) != len(s.Stamps) {
+		present := make(map[string]bool)
+		for _, id := range past {
+			present[id] = true
+		}
+		for _, id := range orderedKeys(s.Stamps) {
+			if !present[id] {
+				past = append(past, id)
+			}
+		}
+	}
+	for _, id := range past {
+		r := ensure(id)
+		for key, values := range s.Stamps[id] {
+			r[key] = values
+		}
+	}
+	last := make(map[string]boardLast)
+	for _, b := range s.Boards {
+		for _, id := range b.IDs {
+			best := b.Rows[id].LatestLocation
+			if best.SourceTime == 0 {
+				continue
+			}
+			prev, had := last[id]
+			if !had {
+				prev.position = -1
+			}
+			if had && prev.text == best.LastLocation {
+				continue
+			}
+			kind, name, _ := strings.Cut(best.LastLocation, " ")
+			code := d.names[name]
+			ev := "D"
+			if kind == "Arrived" {
+				ev = "A"
+			}
+			key := Key{code, ev}
+			seq := d.seqOf(id)
+			pos := eventPosition(seq, key)
+			if code == "" || (kind != "Arrived" && kind != "Departed") || pos < 0 {
+				last[id] = boardLast{best.LastLocation, best.SourceTime, prev.position}
+				continue
+			}
+			if prev.position >= 0 && pos <= prev.position {
+				continue
+			}
+			fresh := !had || prev.position < 0 || best.SourceTime-prev.firstReported <= d.schedStep(id, seq, prev.position, pos)+150
+			last[id] = boardLast{best.LastLocation, best.SourceTime, pos}
+			if !fresh {
+				sd.bound[id] = append(sd.bound[id], evidenceBound{b.At, key, best.SourceTime - 13})
+				continue
+			}
+			r := ensure(id)
+			old := r[key]
+			stamped := false
+			for _, v := range old {
+				if v.At <= b.At {
+					stamped = true
+					break
+				}
+			}
+			if !stamped {
+				// Copy before modifying a slice shared with the real stamp store.
+				ns := append(append([]Stamp(nil), old...), Stamp{b.At, best.SourceTime - 32})
+				sort.SliceStable(ns, func(i, j int) bool {
+					if ns[i].At == ns[j].At {
+						return ns[i].Time < ns[j].Time
+					}
+					return ns[i].At < ns[j].At
+				})
+				r[key] = ns
+			}
+		}
+	}
+	for _, id := range order {
+		ev := sd.ev[id]
+		dn := s.Meta[id].Direction
+		if dn != "N" && dn != "S" {
+			continue
+		}
+		fin, known := make(map[Key]float64, len(ev)), make(map[Key]float64, len(ev))
+		for key, stamps := range ev {
+			if len(stamps) == 0 {
+				continue
+			}
+			fin[key], known[key] = stamps[len(stamps)-1].Time, stamps[0].At
+		}
+		tr := NewTrip(id, dn, trainKind(serviceCode(id)), d.seqOf(id), fin, known)
+		for key, at := range fin {
+			ix := tripAnchorIndex{dn, key}
+			sd.index[ix] = append(sd.index[ix], nearTrip{at, tr})
+		}
+	}
+	for key, trips := range sd.index {
+		sort.SliceStable(trips, func(i, j int) bool { return trips[i].time < trips[j].time })
+		sd.index[key] = trips
+	}
+	d.same = sd
+}
+
+func (d *Day) anchor(id string, av float64) (Anchor, bool) {
+	ev := d.same.ev[id]
+	seq := d.seqOf(id)
+	best := -1
+	out := Anchor{}
+	for key, stamps := range ev {
+		pos := eventPosition(seq, key)
+		if pos <= best {
+			continue
+		}
+		for i := len(stamps) - 1; i >= 0; i-- {
+			if stamps[i].At <= av {
+				best, out = pos, Anchor{key.Code, key.Event, stamps[i].Time}
+				break
+			}
+		}
+	}
+	return out, best >= 0
+}
+
+func (sd *sameDay) tripsNear(dn string, k Key, t, av float64) []*Trip {
+	v := sd.index[tripAnchorIndex{dn, k}]
+	lo := sort.Search(len(v), func(i int) bool { return v[i].time >= t-10800 })
+	out := make([]*Trip, 0)
+	for _, x := range v[lo:] {
+		if x.time > av {
+			break
+		}
+		if ka, ok := x.t.Known[k]; ok && ka <= av {
+			out = append(out, x.t)
+		}
+	}
+	return out
+}
+
+func (d *Day) sched(id, c string) [2]float64 {
+	if v, ok := d.State.Schedule[id][c]; ok {
+		return v
+	}
+	v := d.Routes[serviceCode(id)].Schedule[c]
+	for i := range v {
+		if v[i] != 0 {
+			v[i] += d.Zero
+		}
+	}
+	return v
+}
+
+func (d *Day) originLateness(code, org string, scheduled, av float64) float64 {
+	need := av - scheduled - 30
+	var v []float64
+	for _, lag := range d.originLag[[2]string{code, org}] {
+		if lag >= need {
+			v = append(v, lag)
+		}
+	}
+	if len(v) == 0 {
+		return math.Max(need, 0)
+	}
+	sort.Float64s(v)
+	return math.Max(0, v[len(v)/2])
+}
+
+var dayCrossings = []string{"lansdowne", "serpentine", "sandymount", "sydney", "merrion"}
+var defaultTargets = []Key{
+	{"cx", "lansdowne"}, {"cx", "serpentine"}, {"cx", "sandymount"}, {"cx", "sydney"}, {"cx", "merrion"},
+	{"GCDK", "A"}, {"GCDK", "D"}, {"SIDNY", "D"},
+}
+
+func (d *Day) TrainForecast(n float64, id string, targets []Key) map[Key]Estimate {
+	fc, _ := d.trainForecast(n, id, targets)
+	return fc
+}
+
+func (d *Day) trainForecast(n float64, id string, targets []Key) (map[Key]Estimate, string) {
+	dn := d.State.Meta[id].Direction
+	if dn != "N" && dn != "S" {
+		return nil, ""
+	}
+	code := serviceCode(id)
+	kind, seq := trainKind(code), d.seqOf(id)
+	if len(seq) == 0 {
+		return nil, ""
+	}
+	sched := make(map[string][2]float64, len(seq))
+	for _, c := range seq {
+		if v := d.sched(id, c); v != [2]float64{} {
+			sched[c] = v
+		}
+	}
+	if len(targets) == 0 {
+		targets = defaultTargets
+	}
+	if d.same == nil {
+		d.RebuildSameDay()
+	}
+	anchor, have := d.anchor(id, n)
+	st := d.State.Current[id]
+	if !have {
+		org := seq[0]
+		depart := sched[org][1]
+		if depart == 0 {
+			return nil, ""
+		}
+		if (st.Status != "R" || st.Lat == 0) && st.Status != "N" {
+			for _, c := range seq {
+				if _, onCorridor := ST[c]; onCorridor {
+					if entry := sched[c][0]; entry != 0 && entry-n < 900 {
+						return nil, "abstain"
+					}
+					break
+				}
+			}
+		}
+		t0 := math.Max(depart+d.originLateness(code, org, depart, n), n)
+		k := Key{org, "D"}
+		same := d.same.tripsNear(dn, k, t0, t0)
+		return d.forecaster.PredictTrain(id, t0, Anchor{org, "D", t0}, seq, dn, kind, sched, targets, nil, nil, same), "origin"
+	}
+	k := Key{anchor.Code, anchor.Event}
+	soft := n
+	if l := len(d.State.Boards); l > 0 {
+		soft = firstNonzero(d.State.Boards[l-1].Rows[id].Latest, n)
+	}
+	var constraints []Constraint
+	if st.LastDetail != 0 && !st.MovementEmpty {
+		pos := make(map[string]int, len(seq))
+		for j, c := range seq {
+			pos[c] = j
+		}
+		posA := 2 * pos[anchor.Code]
+		if anchor.Event == "D" {
+			posA++
+		}
+		for _, c := range seq {
+			if _, onCorridor := ST[c]; !onCorridor {
+				continue
+			}
+			for i, event := range [2]string{"A", "D"} {
+				if 2*pos[c]+i <= posA {
+					continue
+				}
+				tg := Key{c, event}
+				seen := d.State.Stamps[id][tg]
+				if len(seen) == 0 || seen[0].At > n {
+					t := st.LastDetail - d.forecaster.P["move_lag"]
+					constraints = append(constraints, Constraint{Key: tg, Lo: &t})
+					break
+				}
+			}
+			if len(constraints) != 0 {
+				break
+			}
+		}
+	}
+	for _, b := range d.same.bound[id] {
+		if b.at <= n {
+			t := b.hi
+			constraints = append(constraints, Constraint{Key: b.k, Hi: &t})
+		}
+	}
+	same := d.same.tripsNear(dn, k, anchor.Time, n)
+	return d.forecaster.PredictTrain(id, n, anchor, seq, dn, kind, sched, targets, &soft, constraints, same), "event"
+}
+
+var dayHeadway = map[string][2]float64{
+	"lansdowne": {162, 174}, "serpentine": {188, 183}, "sandymount": {210, 180},
+	"sydney": {198, 193}, "merrion": {224, 197},
+}
+
+func (d *Day) IssueForecast(n float64) map[string]map[Key]Estimate {
+	d.RebuildSameDay()
+	out := make(map[string]map[Key]Estimate, len(d.State.ActiveIDs))
+	progress := make(map[string]float64, len(d.State.ActiveIDs))
+	for _, id := range d.State.ActiveIDs {
+		fc, src := d.trainForecast(n, id, nil)
+		out[id] = fc
+		if len(fc) == 0 || src != "event" {
+			continue
+		}
+		if a, ok := d.anchor(id, n); ok {
+			if km, onCorridor := ST[a.Code]; onCorridor {
+				sign := 1.0
+				if d.State.Meta[id].Direction == "N" {
+					sign = -1
+				}
+				if a.Event == "D" {
+					km += 0.05 * sign
+				}
+				progress[id] = km * sign
+			}
+		}
+	}
+	type item struct {
+		id string
+		t  float64
+	}
+	for _, cx := range dayCrossings {
+		key := Key{"cx", cx}
+		for i, dn := range [2]string{"N", "S"} {
+			var known []item
+			for _, id := range d.State.ActiveIDs {
+				if d.State.Meta[id].Direction != dn {
+					continue
+				}
+				if _, hasPosition := progress[id]; !hasPosition {
+					continue
+				}
+				if q, ok := out[id][key]; ok && q[0] >= n-120 {
+					known = append(known, item{id, q[0]})
+				}
+			}
+			sort.SliceStable(known, func(i, j int) bool { return progress[known[i].id] > progress[known[j].id] })
+			h := dayHeadway[cx][i]
+			for j := 1; j < len(known); j++ {
+				a, b := known[j-1], &known[j]
+				if b.t < a.t+h && b.t-n <= 720 {
+					b.t = a.t + h
+					fc := out[b.id]
+					q := fc[key]
+					delta := b.t - q[0]
+					q[0], q[1], q[2] = b.t, q[1]+delta, q[2]+delta
+					fc[key] = q
+				}
+			}
+		}
+	}
+	return out
+}

@@ -27,7 +27,7 @@ The model measures along the [NTA Irish Rail GTFS](https://data.gov.ie/dataset/n
 
 ## Run locally
 
-Requirements: Go 1.23 or newer and Python 3 with standard-library LZMA support (included in the Docker image). Node.js 24 is used by the UI regression tests.
+Requirements: Go 1.23 or newer. Forecasts run inside the Go server; no separate interpreter or worker process is installed. Node.js 24 is used only by the UI regression tests.
 
 ```sh
 go run .
@@ -45,6 +45,13 @@ CGO_ENABLED=0 go build -trimpath -o crossing-watch .
 ```
 
 The test suite uses synthetic train observations; CI does not need the live feed or secrets. See the [design verification criteria](docs/crossing-forecast-design.md#release-verification) for field replay and gate scoring.
+To rebuild the embedded seed from a local directory or tar archive of public Irish Rail movement XML, use:
+
+```sh
+go run ./cmd/cw31-pack-history API-RAW YYYY-MM-DD internal/cw31/native/history.json.gz
+```
+
+The cutoff date is exclusive. The packer does not fetch data.
 
 ## Deploy on Linux
 

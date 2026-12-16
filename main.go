@@ -287,7 +287,7 @@ func retryPollDelay(base time.Duration, failures int) time.Duration {
 }
 
 type Store struct {
-	cw31          *cw31Worker
+	cw31          *cw31Engine
 	reports       *closureReports
 	clock         func() int64 // optional clock for deterministic replay
 	mu            sync.RWMutex

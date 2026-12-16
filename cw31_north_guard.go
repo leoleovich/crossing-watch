@@ -19,7 +19,7 @@ func cw31CurrentOnlyNorthOfCorridor(t TrainDiagnostic, now int64) bool {
 		t.ReportedLon >= -6.230 && t.ReportedLon <= -6.100
 }
 
-// Keep diagnostics unchanged. Filter only the worker's input copy, before it
+// Keep diagnostics unchanged. Filter only the forecast engine's input copy, before it
 // can both create a future closure and push other trains through its headway logic.
 func cw31FilterCurrentOnlyGhosts(req cw31Request) cw31Request {
 	if !req.Available {

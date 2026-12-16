@@ -57,14 +57,13 @@ func TestCW31NorthGhostGuard(t *testing.T) {
 	}
 }
 
-func TestCW31NorthGhostAndGenuineApproachThroughWorker(t *testing.T) {
+func TestCW31NorthGhostAndGenuineApproachThroughNativeEngine(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	f, err := newCW31(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.close()
 	n := time.Date(2026, 12, 14, 16, 13, 0, 0, time.UTC).Unix()
 	ghost := currentOnlyNorthDART(n)
 	real := TrainDiagnostic{ID: "E818|14 Dec 2026", Code: "E818", Direction: "N", Kind: "DART", CurrentStatus: "R",
@@ -81,7 +80,7 @@ func TestCW31NorthGhostAndGenuineApproachThroughWorker(t *testing.T) {
 	}
 	r, err := f.predict(ctx, cw31Request{Epoch: n, Available: true, Trains: []TrainDiagnostic{ghost, real}, Routes: map[string][]Stop{real.ID: route}})
 	if err != nil || !r.Available {
-		t.Fatalf("worker error: %+v %v", r, err)
+		t.Fatalf("forecast error: %+v %v", r, err)
 	}
 	for cx, windows := range r.Windows {
 		for _, w := range windows {
