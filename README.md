@@ -35,16 +35,26 @@ go run .
 
 Open [localhost:8080](http://127.0.0.1:8080), or use [demo mode](http://127.0.0.1:8080/?demo=1) with sample data. The default bind address is loopback. For mobile installation, serve the app over HTTPS. There is no database or account requirement.
 
+## Repository layout
+
+- [`main.go`](main.go) starts the server. The root entry point keeps existing build and deployment commands working.
+- [`internal/app`](internal/app) handles feed polling, train tracking, and the HTTP API.
+- [`internal/corridor`](internal/corridor) owns crossing and station geometry shared by the app and the forecast engine.
+- [`internal/cw31/native`](internal/cw31/native) is the in-process forecast engine.
+- [`internal/web`](internal/web) contains the embedded site and UI tests.
+- [`cmd/cw31-pack-history`](cmd/cw31-pack-history) rebuilds the public movement-history seed.
+
 ## Verify
 
 ```sh
 go test -race ./...
 go vet ./...
-node --test testdata/barrier-ui.test.cjs
+node --test internal/web/barrier-ui.test.cjs
 CGO_ENABLED=0 go build -trimpath -o crossing-watch .
 ```
 
 The test suite uses synthetic train observations; CI does not need the live feed or secrets. See the [design verification criteria](docs/crossing-forecast-design.md#release-verification) for field replay and gate scoring.
+
 To rebuild the embedded seed from a local directory or tar archive of public Irish Rail movement XML, use:
 
 ```sh

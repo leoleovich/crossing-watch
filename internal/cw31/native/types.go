@@ -3,6 +3,8 @@ package native
 
 import (
 	"sort"
+
+	"crossingwatch/internal/corridor"
 )
 
 type Key struct{ Code, Event string }
@@ -16,13 +18,19 @@ type Constraint struct {
 	Lo, Hi *float64
 }
 
-var ST = map[string]float64{
-	"CNLLY": -1.241, "TARA": -.633, "PERSE": 0, "GCDK": .820,
-	"LDWNE": 1.663, "SMONT": 2.519, "SIDNY": 3.527, "BTSTN": 5.146,
-	"BROCK": 6.502, "SEAPT": 7.495, "SHILL": 8.451, "DLERY": 9.684,
+var ST = corridor.Stations()
+var CX, CrossingOrder = crossingGeometry()
+
+func crossingGeometry() (map[string]float64, []string) {
+	crossings := corridor.Crossings()
+	distances := make(map[string]float64, len(crossings))
+	order := make([]string, 0, len(crossings))
+	for _, c := range crossings {
+		distances[c.ID] = c.Km
+		order = append(order, c.ID)
+	}
+	return distances, order
 }
-var CX = map[string]float64{"lansdowne": 1.647, "serpentine": 2.141, "sandymount": 2.535, "sydney": 3.506, "merrion": 4.183}
-var CrossingOrder = []string{"lansdowne", "serpentine", "sandymount", "sydney", "merrion"}
 
 // bracket finds the nearest available station on each side, returned in travel order.
 func bracket(direction string, km float64, codes []string) (string, string, bool) {

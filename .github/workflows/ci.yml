@@ -30,7 +30,7 @@ jobs:
       - name: Go vet
         run: go vet ./...
       - name: UI regression tests
-        run: node --test testdata/barrier-ui.test.cjs
+        run: node --test internal/web/barrier-ui.test.cjs
       - name: Deployment script tests
         run: bash testdata/deploy-test.sh
       - name: Automatic deployment tests
