@@ -347,7 +347,7 @@ func (s *Store) handler() http.Handler {
 		defer s.mu.RUnlock()
 		json.NewEncoder(w).Encode(s.snap.Stats)
 	})
-	mux.Handle("/", web.Handler())
+	mux.Handle("/", web.Handler(version))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Keep public JSON accessible but out of search results.
 		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/health" || r.URL.Query().Get("demo") == "1" {
