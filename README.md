@@ -2,7 +2,7 @@
 
 [![Go 1.23+](https://img.shields.io/badge/Go-1.23%2B-00ADD8?logo=go&logoColor=white)](https://github.com/leoleovich/crossing-watch/blob/main/go.mod)
 [![Tests](https://github.com/leoleovich/crossing-watch/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/leoleovich/crossing-watch/actions/workflows/ci.yml?query=branch%3Amain)
-[![Go statement coverage](https://raw.githubusercontent.com/leoleovich/crossing-watch/coverage/coverage.svg)](https://github.com/leoleovich/crossing-watch/actions/workflows/coverage.yml)
+[![Go statement coverage](docs/coverage.svg)](https://github.com/leoleovich/crossing-watch/actions/workflows/coverage.yml)
 
 **[Open the live Crossing Watch app](https://crossingwatch.ie/)**
 
@@ -55,6 +55,15 @@ CGO_ENABLED=0 go build -trimpath -o crossing-watch .
 ```
 
 The test suite uses synthetic train observations; CI does not need the live feed or secrets. See the [design verification criteria](docs/crossing-forecast-design.md#release-verification) for field replay and gate scoring.
+
+The Go coverage badge is checked into `main`. When statement coverage changes, regenerate it with:
+
+```sh
+profile=$(mktemp)
+go test -covermode=atomic -coverpkg=./... -coverprofile="$profile" ./... &&
+  bash testdata/coverage-badge.sh "$profile" docs/coverage.svg
+rm -f "$profile"
+```
 
 To rebuild the embedded seed from a local directory or tar archive of public Irish Rail movement XML, use:
 
