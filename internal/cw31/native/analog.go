@@ -333,6 +333,11 @@ func (f *Forecaster) PredictTrain(tid string, av float64, anchor Anchor, seq []s
 	}
 	vals := make([]weightedAnalogValue, 0, len(pool))
 	for _, tg := range targets {
+		if tg.Code == "cx" {
+			if _, _, ok := bracket(dir, CX[tg.Event], cor); !ok {
+				continue
+			}
+		}
 		vals = vals[:0]
 		for _, c := range pool {
 			tr := c.trip
