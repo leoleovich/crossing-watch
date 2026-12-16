@@ -240,3 +240,41 @@ func TestEntryEstimateDoesNotPlaceUnobservedNorthbound(t *testing.T) {
 		t.Fatalf("unobserved northbound train was placed at %v", got)
 	}
 }
+
+// Unrelated feed recovery must not restart a previously placed train at its
+// origin, including when its old estimated entry clock has just passed.
+func TestEntryClockSurvivesUnrelatedBoardRecovery(t *testing.T) {
+	const id = "E100|d"
+	const other = "E098|d"
+	routes := map[string][]Stop{id: entryRoute(1000, 3000), other: entryRoute(1500, 3500)}
+	tr := entryTrain(id, 3000, 0)
+	d := entryDay(t, 2900, []Train{tr}, routes)
+	if got, _, ok := d.entryEstimate(2900, id); !ok || got != 3000 {
+		t.Fatalf("fixture entry = %v, %v", got, ok)
+	}
+	d.lastEntries = d.entryMemo
+	peer := entryTrain(other, 3500, 0)
+	peer.Boards = []Board{boardAt(2940, "Departed Malahide")}
+	d.names["Malahide"] = "MHIDE"
+	for _, now := range []float64{2941, 2999, 3000, 3001, 3300, 6700} {
+		if err := d.Ingest(now, []Train{tr, peer}, routes, 0); err != nil {
+			t.Fatal(err)
+		}
+		d.RebuildSameDay()
+		if now == 2941 && !d.boardsReportOutside(id, "S", now) {
+			t.Fatal("fixture did not simulate outside boards recovering")
+		}
+		if got, _, ok := d.entryEstimate(now, id); !ok || got != 3000 {
+			t.Fatalf("issue %v restarted or lost entry: %v, %v", now, got, ok)
+		}
+		d.lastEntries = d.entryMemo
+	}
+	tr = entryTrain(id, 3000, 6701)
+	if err := d.Ingest(6702, []Train{tr}, routes, 0); err != nil {
+		t.Fatal(err)
+	}
+	d.RebuildSameDay()
+	if d.entryBase(6702, id).placed || d.entryBase(6702, id).t != 6701 {
+		t.Fatal("a real entry stamp did not supersede the estimate")
+	}
+}

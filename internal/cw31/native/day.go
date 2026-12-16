@@ -95,6 +95,7 @@ type Day struct {
 	originLag    map[[2]string][]float64
 	entryMemo    map[string]entryEst // per-issue entry estimates (see entryEstimate)
 	entryMemoAt  float64
+	lastEntries  map[string]entryEst
 }
 
 func NewDay(date string, history *History, states ...*State) (*Day, error) {
@@ -593,12 +594,14 @@ const (
 )
 
 type entryEst struct {
-	t      float64
-	entry  string
-	ok     bool
-	sched  float64 // scheduled time at the entry
-	placed bool    // placed by this estimate (an unseen train); otherwise recorded or anchored
-	lazy   bool    // anchored outside the corridor: forecast only if a placed train queues behind it
+	t       float64
+	entry   string
+	ok      bool
+	sched   float64 // scheduled time at the entry
+	placed  bool    // placed by this estimate (an unseen train); otherwise recorded or anchored
+	lazy    bool    // anchored outside the corridor: forecast only if a placed train queues behind it
+	route   string  // service direction and route, for matching a prior estimate
+	carried bool
 }
 
 // entryStation is the first station on the route that the app observes (a corridor
@@ -730,8 +733,19 @@ func (d *Day) entryBase(n float64, id string) entryEst {
 	if !d.originDue(id, seq, n) {
 		return entryEst{} // not yet due to leave its origin: the origin estimate already applies
 	}
-	if d.boardsReportOutside(id, dn, n) {
-		return entryEst{} // boards report this kind of train before the corridor: unseen means not yet left
+	routeKey := dn + ":" + strings.Join(seq, ",")
+	outside := d.boardsReportOutside(id, dn, n)
+	if prior, ok := d.lastEntries[id]; ok && prior.placed &&
+		prior.entry == entry && prior.sched == se && prior.route == routeKey &&
+		(prior.carried || outside) {
+		// Reports about other services cannot restart this one at its origin.
+		// Its route and schedule still match, and it has no own movement anchor.
+		// Keep the entry clock after it passes; elapsed windows expire normally.
+		prior.carried = true
+		return prior
+	}
+	if outside {
+		return entryEst{}
 	}
 	need := n - se - 30
 	late := math.Max(need, 0)
@@ -748,7 +762,7 @@ func (d *Day) entryBase(n float64, id string) entryEst {
 		sort.Float64s(v)
 		late = v[len(v)/2]
 	}
-	return entryEst{t: math.Max(se+late, n), entry: entry, ok: true, sched: se, placed: true}
+	return entryEst{t: math.Max(se+late, n), entry: entry, ok: true, sched: se, placed: true, route: routeKey}
 }
 
 // recentEntryLateness: lateness of other same-direction trains recorded at station c
@@ -951,6 +965,7 @@ func (d *Day) IssueForecast(n float64) map[string]map[Key]Estimate {
 			}
 		}
 	}
+	d.lastEntries = d.entryMemo
 	return out
 }
 
