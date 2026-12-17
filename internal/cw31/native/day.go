@@ -85,17 +85,21 @@ func (s *State) init() {
 }
 
 type Day struct {
-	State        *State
-	Routes       map[string]Route
-	Zero         float64
-	HistoryDates []string
-	forecaster   *Forecaster
-	same         *sameDay
-	names        map[string]string
-	originLag    map[[2]string][]float64
-	entryMemo    map[string]entryEst // per-issue entry estimates (see entryEstimate)
-	entryMemoAt  float64
-	lastEntries  map[string]entryEst
+	State           *State
+	Routes          map[string]Route
+	Zero            float64
+	HistoryDates    []string
+	forecaster      *Forecaster
+	same            *sameDay
+	names           map[string]string
+	originLag       map[[2]string][]float64
+	entryMemo       map[string]entryEst // per-issue entry estimates (see entryEstimate)
+	entryMemoAt     float64
+	lastEntries     map[string]entryEst
+	originBoards    map[string][]Board // current issue only; timetable corroboration, not progress
+	boardOffset     int64
+	cancelledOrigin map[string]int64 // exact-service cancellation records owned by engine
+	previousOrigin  map[string]originForecast
 }
 
 func NewDay(date string, history *History, states ...*State) (*Day, error) {
@@ -223,6 +227,8 @@ func (d *Day) Ingest(n float64, trains []Train, routes map[string][]Stop, utcOff
 	tt := append([]Train(nil), trains...)
 	sort.SliceStable(tt, func(i, j int) bool { return tt[i].ID < tt[j].ID })
 	s.Current = make(map[string]TrainState, len(tt))
+	d.originBoards = make(map[string][]Board)
+	d.boardOffset = utcOffset
 	b := BoardIssue{At: n, IDs: make([]string, 0, len(tt)), Rows: make(map[string]boardEvidence, len(tt))}
 	for _, t := range tt {
 		id := t.ID
@@ -234,6 +240,9 @@ func (d *Day) Ingest(n float64, trains []Train, routes map[string][]Stop, utcOff
 		}
 		s.Current[id] = TrainState{Status: t.CurrentStatus, Lat: t.ReportedLat, LastDetail: wall(t.LastDetail), MovementEmpty: t.MovementEmpty}
 		b.Rows[id] = compactBoards(t.Boards)
+		if len(t.Boards) > 0 && t.CurrentStatus == "" && t.State == "scheduled" && trainKind(t.Code) == "DART" {
+			d.originBoards[id] = t.Boards
+		}
 		sched := s.Schedule[id]
 		kinds := s.KindOrder[id]
 		for _, stop := range t.Stops {
@@ -301,17 +310,25 @@ func (d *Day) Ingest(n float64, trains []Train, routes map[string][]Stop, utcOff
 	return nil
 }
 
+// Board timestamps are the same Dublin wall-clock scale as Day's issue time.
+func boardSourceClock(value string) float64 {
+	if len(value) < 19 {
+		return 0
+	}
+	at, err := time.Parse("2006-01-02T15:04:05", value[:19])
+	if err != nil {
+		return 0
+	}
+	return float64(at.Unix())
+}
+
 func compactBoards(rows []Board) boardEvidence {
 	e := boardEvidence{}
 	for _, row := range rows {
-		if len(row.SourceTime) < 19 {
+		src := boardSourceClock(row.SourceTime)
+		if src == 0 {
 			continue
 		}
-		at, err := time.Parse("2006-01-02T15:04:05", row.SourceTime[:19])
-		if err != nil || at.Unix() == 0 {
-			continue
-		}
-		src := float64(at.Unix())
 		if e.Latest == 0 || src > e.Latest {
 			e.Latest = src
 		}
@@ -805,6 +822,44 @@ func (d *Day) TrainForecast(n float64, id string, targets []Key) map[Key]Estimat
 	return fc
 }
 
+type originForecast struct {
+	at, departure float64
+	route         string
+}
+
+// corroboratedLocalDeparture prevents a still-future local origin dropping solely
+// because scheduled entry crossed the fifteen-minute abstention boundary. A
+// forecast here remains timetable-based: it neither provides a movement anchor
+// nor restarts a train from an origin it should already have left.
+func (d *Day) corroboratedLocalDeparture(id, entry string, seq []string, sched map[string][2]float64, n float64) bool {
+	if len(seq) < 2 || entry != seq[0] || sched[entry][1] <= n || d.cancelledOrigin[id] != 0 {
+		return false
+	}
+	prior := d.previousOrigin[id]
+	if prior.at <= 0 || n < prior.at || n-prior.at > 120 || prior.departure != sched[entry][1] ||
+		prior.route != strings.Join(seq, "|") {
+		return false
+	}
+	origin, downstream := false, false
+	for _, row := range d.originBoards[id] {
+		seen := float64(row.Seen + d.boardOffset)
+		source := boardSourceClock(row.SourceTime)
+		if row.Seen <= 0 || seen > n || n-seen > 90 || source <= 0 || source > n || n-source > 90 ||
+			!containsString(seq, row.Station) || row.LastLocation != "" {
+			continue
+		}
+		if row.Station == entry {
+			departure := float64(row.ExpectedDeparture + d.boardOffset)
+			origin = origin || row.ExpectedDeparture > 0 && departure > n && math.Abs(departure-sched[entry][1]) <= 120
+		} else if _, onCorridor := ST[row.Station]; onCorridor {
+			arrival := float64(row.ExpectedArrival + d.boardOffset)
+			want := sched[row.Station][0]
+			downstream = downstream || row.ExpectedArrival > 0 && arrival > n && want > n && math.Abs(arrival-want) <= 120
+		}
+	}
+	return origin && downstream
+}
+
 func (d *Day) trainForecast(n float64, id string, targets []Key) (map[Key]Estimate, string) {
 	dn := d.State.Meta[id].Direction
 	if dn != "N" && dn != "S" {
@@ -838,7 +893,8 @@ func (d *Day) trainForecast(n float64, id string, targets []Key) (map[Key]Estima
 		if (st.Status != "R" || st.Lat == 0) && st.Status != "N" {
 			for _, c := range seq {
 				if _, onCorridor := ST[c]; onCorridor {
-					if entry := sched[c][0]; entry != 0 && entry-n < 900 {
+					if entry := sched[c][0]; entry != 0 && entry-n < 900 &&
+						!d.corroboratedLocalDeparture(id, c, seq, sched, n) {
 						return nil, "abstain"
 					}
 					break

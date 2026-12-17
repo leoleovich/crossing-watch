@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 )
 
@@ -80,6 +81,7 @@ func (e *Engine) Predict(ctx context.Context, req Request) (Result, error) {
 	trains, carries := e.dropout.restore(req)
 	req.Trains = trains
 	day := e.day
+	day.cancelledOrigin = e.dropout.cancelled
 	if err := day.Ingest(n, req.Trains, req.Routes, int64(req.UTCOffset)); err != nil {
 		return result, err
 	}
@@ -172,8 +174,33 @@ func (e *Engine) Predict(ctx context.Context, req Request) (Result, error) {
 			result.CarriedDirections[id] = directions[id]
 		}
 		e.dropout.observe(req.Epoch, req.UTCOffset, real, result, asOf)
+		day.rememberOriginWindows(n, result)
 	}
 	return result, err
+}
+
+// Retain the identity of already published, still-future local origins only.
+func (d *Day) rememberOriginWindows(n float64, result Result) {
+	next := make(map[string]originForecast)
+	for _, windows := range result.Windows {
+		for _, window := range windows {
+			if window.Unavailable || window.Start >= result.Epoch+1800 || window.End <= result.Epoch {
+				continue
+			}
+			for _, m := range window.Members {
+				if len(d.originBoards[m.ID]) == 0 || d.cancelledOrigin[m.ID] != 0 {
+					continue
+				}
+				seq := d.seqOf(m.ID)
+				if len(seq) > 0 {
+					if depart := d.sched(m.ID, seq[0])[1]; depart > n {
+						next[m.ID] = originForecast{n, depart, strings.Join(seq, "|")}
+					}
+				}
+			}
+		}
+	}
+	d.previousOrigin = next
 }
 
 func serializeForecast(epoch int64, offset int, raw map[string][]GateWindow, held map[string]map[string]float64,
