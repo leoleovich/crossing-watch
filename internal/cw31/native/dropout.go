@@ -7,9 +7,9 @@ import (
 
 // These are forecast bounds, not statements about cancellation or barrier state.
 // A service missing from every input is never manufactured from the timetable.
-const dropoutTTL = 150
+const dropoutTTL = 300
 const dropoutMaxEventAge = 180
-const dropoutLookahead = 600
+const dropoutLookahead = 900
 const dropoutMaxTrains = 4
 
 type dropoutTrack struct {
@@ -66,6 +66,14 @@ func (d *dropoutState) restore(req Request) ([]Train, map[string]map[string]int6
 			continue
 		}
 		if realCodes[serviceCode(id)] || req.Epoch <= tr.seen {
+			delete(d.tracks, id)
+			continue
+		}
+		isPending := false
+		for _, eta := range tr.passes {
+			isPending = isPending || req.Epoch <= eta+25
+		}
+		if !isPending {
 			delete(d.tracks, id)
 			continue
 		}

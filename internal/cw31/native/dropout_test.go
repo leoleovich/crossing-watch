@@ -8,7 +8,7 @@ func dropoutFixture(t *testing.T) (dropoutState, Train, Train, int64) {
 	a := Train{ID: "E901|service", Code: "E901", Direction: "S", Kind: "DART", CurrentStatus: "R", Boards: []Board{{Seen: n, LastLocation: "Departed Pearse"}}}
 	b := Train{ID: "E902|service", Code: "E902", Direction: "N", Kind: "DART", CurrentStatus: "R"}
 	d := dropoutState{}
-	out := Result{Windows: map[string][]Window{"serpentine": {{Start: n + 60, End: n + 220, Members: []Member{{ID: a.ID, ETA: n + 190}}}}}}
+	out := Result{Windows: map[string][]Window{"serpentine": {{Start: n + 60, End: n + 420, Members: []Member{{ID: a.ID, ETA: n + 390}}}}}}
 	d.observe(n, 0, []Train{a, b}, out, map[string]map[Key]float64{a.ID: {{"PERSE", "D"}: float64(n - 30)}})
 	if len(d.tracks) != 1 {
 		t.Fatal("fixture did not admit exactly one train")
@@ -18,14 +18,14 @@ func dropoutFixture(t *testing.T) (dropoutState, Train, Train, int64) {
 
 func TestDropoutRetainsRecentMovementButDoesNotRefreshItsClock(t *testing.T) {
 	d, a, b, n := dropoutFixture(t)
-	for _, elapsed := range []int64{45, 90, 135, 150} {
+	for _, elapsed := range []int64{45, 90, 135, 150, 225, 300} {
 		got, crosses := d.restore(Request{Epoch: n + elapsed, Available: true, Trains: []Train{b}})
-		if len(got) != 2 || got[1].ID != a.ID || len(got[1].Boards) != 1 || got[1].Boards[0].Seen != n || crosses[a.ID]["serpentine"] != n+190 {
+		if len(got) != 2 || got[1].ID != a.ID || len(got[1].Boards) != 1 || got[1].Boards[0].Seen != n || crosses[a.ID]["serpentine"] != n+390 {
 			t.Fatalf("short dropout not carried with original clocks: %+v %+v", got, crosses)
 		}
 		d.observe(n+elapsed, 0, []Train{b}, Result{}, nil)
 	}
-	if got, _ := d.restore(Request{Epoch: n + 151, Available: true, Trains: []Train{b}}); len(got) != 1 {
+	if got, _ := d.restore(Request{Epoch: n + 301, Available: true, Trains: []Train{b}}); len(got) != 1 {
 		t.Fatal("injected train extended its own expiry")
 	}
 }
@@ -82,5 +82,57 @@ func TestCarriedConflictRequiresRetryWithoutDropouts(t *testing.T) {
 	w["serpentine"][0].IDs = append(w["serpentine"][0].IDs, "held")
 	if !hasCarriedConflict(w, carry) {
 		t.Fatal("a carried train can blank an existing cycle")
+	}
+}
+
+func TestDropoutIgnoresFinishedTrainsWhenCheckingOutage(t *testing.T) {
+	d, a, b, n := dropoutFixture(t)
+	for _, id := range []string{"E903|service", "E904|service", "E905|service", "E906|service"} {
+		x := a
+		x.ID = id
+		d.tracks[id] = dropoutTrack{train: x, seen: n, passes: map[string]int64{"serpentine": n + 30}}
+	}
+	got, crosses := d.restore(Request{Epoch: n + 290, Available: true, Trains: []Train{b}})
+	if len(got) != 2 || crosses[a.ID]["serpentine"] != n+390 {
+		t.Fatal("completed projections hid an isolated, still-approaching train")
+	}
+}
+
+func TestDropoutFiveMinuteGuardrails(t *testing.T) {
+	for name, modify := range map[string]func(*Request, *dropoutState, Train, int64){
+		"cancellation": func(q *Request, d *dropoutState, a Train, n int64) { q.Cancelled = []string{a.ID} },
+		"broad loss": func(q *Request, d *dropoutState, a Train, n int64) {
+			x := a
+			x.ID = "E903|service"
+			d.tracks[x.ID] = dropoutTrack{train: x, seen: n, passes: map[string]int64{"serpentine": n + 390}}
+		},
+		"crossing already cleared": func(q *Request, d *dropoutState, a Train, n int64) {
+			x := d.tracks[a.ID]
+			x.passes["serpentine"] = n + 250
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, a, b, n := dropoutFixture(t)
+			q := Request{Epoch: n + 300, Available: true, Trains: []Train{b}}
+			modify(&q, &d, a, n)
+			d.cancel(q)
+			if got, kept := d.restore(q); len(got) != 1 || len(kept) != 0 {
+				t.Fatal("late dropout bypassed a guardrail")
+			}
+		})
+	}
+}
+
+func TestDropoutRemembersAlreadySupportedFutureCrossing(t *testing.T) {
+	d, a, b, n := dropoutFixture(t)
+	input := map[string]map[Key]float64{a.ID: {{"PERSE", "D"}: float64(n - 30)}}
+	d.observe(n, 0, []Train{a, b}, Result{Windows: map[string][]Window{
+		"serpentine": {{Start: n + 605, End: n + 777, Members: []Member{{ID: a.ID, ETA: n + 750}}}},
+		"sandymount": {{Start: n + 761, End: n + 938, Members: []Member{{ID: a.ID, ETA: n + 915}}}},
+		"merrion":    {{Start: n + 670, End: n + 820, Unavailable: true, Members: []Member{{ID: a.ID, ETA: n + 800}}}},
+	}}, input)
+	_, keep := d.restore(Request{Epoch: n + 300, Available: true, Trains: []Train{b}})
+	if len(keep[a.ID]) != 1 || keep[a.ID]["serpentine"] != n+750 {
+		t.Fatal("only the already supported crossing inside the admission horizon should be retained")
 	}
 }
