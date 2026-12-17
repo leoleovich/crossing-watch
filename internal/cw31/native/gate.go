@@ -68,6 +68,7 @@ type gateCandidate struct {
 	id                           string
 	amber, clear, passage, sigma float64
 	direction                    string
+	observedTriggerAmber         bool
 }
 
 func fitGateCycles(inputs []gateCandidate, p gateParams, theta float64, locked map[string]bool, allowHold bool) ([]GateWindow, map[string]float64) {
@@ -119,7 +120,12 @@ func fitGateCycles(inputs []gateCandidate, p gateParams, theta float64, locked m
 				} else if margin > 0 {
 					pJoin = 1
 				}
-				if pJoin >= theta {
+				// A plausible observed trigger before the first release already fixes
+				// the second closing inside this cycle. Do not lose that evidence
+				// to the uncertainty threshold for an unobserved approach.
+				observedOverlap := j == 0 && b.observedTriggerAmber && locked[b.id] &&
+					b.amber >= w.Start && b.amber < w.End && b.passage >= a.amber+p.recloseLead
+				if pJoin >= theta || observedOverlap {
 					if b.amber < a.amber { // held cycle: the partner's amber precedes the queued reopening end
 						if b.amber >= out[len(out)-1].End+gateMinOpen {
 							a.amber, w.Start = b.amber, b.amber // the opening still lasts gateMinOpen
@@ -360,10 +366,12 @@ func (p preparedGate) crossing(cx string, late map[string]float64, allowHold boo
 		}
 		t := base + delay
 		amber := t - s.lead
+		observedTriggerAmber := false
 		if event, ok := p.knownTrigger[cx][id]; ok {
 			// An observed trigger fixes the closing (CW-07): settle pushes the passage to at
 			// least gateMinLead after it, so the closing no longer follows passage refreshes.
 			amber = triggerStart(event, dn, base, t, s)
+			observedTriggerAmber = math.Abs(amber-(event+triggerOffset(dn, s))) < gateSettleEps && amber <= p.in.Issue
 		} else if event, ok := p.estimatedTrigger[cx][id]; ok {
 			amber = triggerStart(event+delay, dn, t, t, s)
 		}
@@ -373,7 +381,7 @@ func (p preparedGate) crossing(cx string, late map[string]float64, allowHold boo
 		} else if a, ok := p.estimatedRearArrival[cx][id]; ok {
 			clear = math.Max(t, a+delay+gateLongSouthLansdowne)
 		}
-		rows = append(rows, gateCandidate{id: id, amber: amber, clear: clear, passage: t, sigma: p.sigma[cx][id], direction: dn})
+		rows = append(rows, gateCandidate{id: id, amber: amber, clear: clear, passage: t, sigma: p.sigma[cx][id], direction: dn, observedTriggerAmber: observedTriggerAmber})
 	}
 	return fitGateCycles(rows, s, p.in.Theta, p.locked[cx], allowHold)
 }

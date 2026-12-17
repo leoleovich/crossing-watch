@@ -1,6 +1,6 @@
 # Crossing Watch: barrier forecast design and acceptance criteria
 
-**Current design:** v1.0.17. This is the single design reference for Lansdowne Road, Serpentine Avenue, Sandymount Avenue, Sydney Parade Avenue and Merrion Gates. The requirements apply to future changes too; the section below distinguishes what is deployed from what still needs work. Crossing Watch estimates road delays; it neither observes nor controls barriers or signals.
+**Current design:** v1.0.18. This is the single design reference for Lansdowne Road, Serpentine Avenue, Sandymount Avenue, Sydney Parade Avenue and Merrion Gates. The requirements apply to future changes too; the section below distinguishes what is deployed from what still needs work. Crossing Watch estimates road delays; it neither observes nor controls barriers or signals.
 
 The forecast engine drops a window if its serialized end is at or before the issue second. An expired window must not invalidate other forecasts in the same update. This does not change train timing or gate-cycle rules.
 
@@ -78,6 +78,7 @@ Use the [README geometry](../README.md#track-positions) for current along-track 
 
 **Queue timing (CW-02, CW-03, CW-05, CW-07, CW-08).** Cycles are fitted in order of first amber.
 - **Joining:** a cycle takes at most one opposing partner whose amber overlaps it. A same-direction follower is never merged; it queues for the next cycle, so an opposing train behind it can still share the current closure.
+- **Confirmed opposing overlap:** for the immediately following opposing train, a corroborated, unclamped station trigger can imply amber already fell before the first modeled release. If the intervals already overlap and no invented hold is needed, keep one supported opposing pair. Do not infer this from future trigger times, skip an intervening train, or treat a station trigger as direct barrier observation.
 - **Held followers:** a follower whose amber would come less than 20 s after the previous fully-open is treated as held at its protecting signal. Its amber is set at that fully-open plus the frozen reopen time (30 s), and its passage is at least `reclose_lead` (50 s) after that amber.
 - **Held trains stay consistent everywhere:** holds are resolved as one consistent set across all crossings.
   - The held train's published ETA moves with its cycle.
