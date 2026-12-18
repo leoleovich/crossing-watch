@@ -216,6 +216,35 @@ func (c analogCandidate) knownAt(known map[Key]float64, k Key) bool {
 // production weighting of normal, frozen-feed and held-in-place hypotheses,
 // then applies the frozen departure-time floor to the forecast medians.
 func (f *Forecaster) PredictTrain(tid string, av float64, anchor Anchor, seq []string, dir, kind string, sched map[string][2]float64, targets []Key, soft *float64, hard []Constraint, same []*Trip) map[Key]Estimate {
+	return f.predictTrain(tid, av, anchor, seq, dir, kind, sched, targets, soft, hard, same, Key{}, "")
+}
+
+// The secondary station markers only constrain the crossing immediately ahead.
+// They do not impose an extra dwell on a later crossing that is already supported.
+func (f *Forecaster) predictWithNearbyDeparture(tid string, av float64, anchor Anchor, seq []string, dir, kind string, sched map[string][2]float64, targets []Key, soft *float64, hard []Constraint, same []*Trip) map[Key]Estimate {
+	k, crossing := Key{"SMONT", "D"}, "sandymount"
+	if dir != "S" {
+		return f.PredictTrain(tid, av, anchor, seq, dir, kind, sched, targets, soft, hard, same)
+	}
+	station, at := -1, -1
+	for i, code := range seq {
+		if code == k.Code && station < 0 {
+			station = i
+		}
+		if code == anchor.Code && at < 0 {
+			at = i
+		}
+	}
+	// A real departure (or a later observation on this route) supersedes a
+	// timetable floor, especially if the train really left early.
+	if sched[k.Code][1] == 0 || station < 0 || at > station || at == station && anchor.Event == "D" {
+		return f.PredictTrain(tid, av, anchor, seq, dir, kind, sched, targets, soft, hard, same)
+	}
+	withMarker := append(append([]Key(nil), targets...), k)
+	return f.predictTrain(tid, av, anchor, seq, dir, kind, sched, withMarker, soft, hard, same, k, crossing)
+}
+
+func (f *Forecaster) predictTrain(tid string, av float64, anchor Anchor, seq []string, dir, kind string, sched map[string][2]float64, targets []Key, soft *float64, hard []Constraint, same []*Trip, localDeparture Key, localCrossing string) map[Key]Estimate {
 	out := make(map[Key]Estimate)
 	k0, tX := Key{anchor.Code, anchor.Event}, anchor.Time
 	p := f.P
@@ -375,7 +404,7 @@ func (f *Forecaster) PredictTrain(tid string, av float64, anchor Anchor, seq []s
 		v, ok := out[k]
 		if ok {
 			v[0] += shift
-			if k.Event == "D" && sched[k.Code][1] != 0 {
+			if k.Event == "D" && k != localDeparture && sched[k.Code][1] != 0 {
 				floor := sched[k.Code][1] - p["floor"]
 				if v[0] < floor {
 					shift += floor - v[0]
@@ -396,6 +425,33 @@ func (f *Forecaster) PredictTrain(tid string, av float64, anchor Anchor, seq []s
 			if a, _, ok := bracket(dir, km, cor); ok {
 				v[0] += cum[Key{a, "D"}]
 				out[k] = v
+			}
+		}
+	}
+	if localCrossing != "" {
+		k := Key{"cx", localCrossing}
+		departure, hasDeparture := out[localDeparture]
+		passage, hasPassage := out[k]
+		delete(out, localDeparture)
+		delta := sched[localDeparture.Code][1] - p["floor"] - departure[0]
+		if hasDeparture && hasPassage && delta > 0 {
+			route := gateRoute(dir)
+			for i, c := range route {
+				if c != localCrossing || i+1 == len(route) {
+					continue
+				}
+				for _, next := range route[i+1:] {
+					if q, exists := out[Key{"cx", next}]; exists {
+						// Respect the first supported crossing already ahead,
+						// including when an intermediate crossing is missing.
+						delta = math.Min(delta, q[0]-passage[0]-gateTravel(c, next))
+						break
+					}
+				}
+			}
+			if delta > 0 {
+				passage[0] += delta
+				out[k] = passage
 			}
 		}
 	}

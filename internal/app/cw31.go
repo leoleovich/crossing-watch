@@ -101,6 +101,7 @@ func nativeResponse(src native.Result) cw31Response {
 }
 
 func (f *cw31Engine) predict(ctx context.Context, request cw31Request) (cw31Response, error) {
+	request = cw31GuardConflictingMovement(request)
 	request = cw31FilterCurrentOnlyGhosts(request)
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()

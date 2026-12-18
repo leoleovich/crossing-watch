@@ -876,8 +876,13 @@ func (d *Day) trainForecast(n float64, id string, targets []Key) (map[Key]Estima
 			sched[c] = v
 		}
 	}
-	if len(targets) == 0 {
+	standard := len(targets) == 0
+	if standard {
 		targets = defaultTargets
+	}
+	predict := d.forecaster.PredictTrain
+	if standard && kind == "DART" && dn == "S" {
+		predict = d.forecaster.predictWithNearbyDeparture
 	}
 	if d.same == nil {
 		d.RebuildSameDay()
@@ -905,13 +910,13 @@ func (d *Day) trainForecast(n float64, id string, targets []Key) (map[Key]Estima
 			if t, entry, ok := d.entryEstimate(n, id); ok {
 				k := Key{entry, "A"}
 				same := d.same.tripsNear(dn, k, t, t)
-				return d.forecaster.PredictTrain(id, t, Anchor{entry, "A", t}, seq, dn, kind, sched, targets, nil, nil, same), "entry"
+				return predict(id, t, Anchor{entry, "A", t}, seq, dn, kind, sched, targets, nil, nil, same), "entry"
 			}
 		}
 		t0 := math.Max(depart+d.originLateness(code, org, depart, n), n)
 		k := Key{org, "D"}
 		same := d.same.tripsNear(dn, k, t0, t0)
-		return d.forecaster.PredictTrain(id, t0, Anchor{org, "D", t0}, seq, dn, kind, sched, targets, nil, nil, same), "origin"
+		return predict(id, t0, Anchor{org, "D", t0}, seq, dn, kind, sched, targets, nil, nil, same), "origin"
 	}
 	k := Key{anchor.Code, anchor.Event}
 	soft := n
@@ -956,7 +961,7 @@ func (d *Day) trainForecast(n float64, id string, targets []Key) (map[Key]Estima
 		}
 	}
 	same := d.same.tripsNear(dn, k, anchor.Time, n)
-	return d.forecaster.PredictTrain(id, n, anchor, seq, dn, kind, sched, targets, &soft, constraints, same), "event"
+	return predict(id, n, anchor, seq, dn, kind, sched, targets, &soft, constraints, same), "event"
 }
 
 var dayHeadway = map[string][2]float64{
@@ -1006,7 +1011,18 @@ func (d *Day) IssueForecast(n float64) map[string]map[Key]Estimate {
 					known = append(known, item{id, q[0]})
 				}
 			}
-			sort.SliceStable(known, func(i, j int) bool { return progress[known[i].id] > progress[known[j].id] })
+			// Equal progress (the same last station event, for example two trains at Connolly)
+			// does not say which leaves first, and neither does the alphabetical train ID order the
+			// list is kept in (it put every A or D service ahead of an E-coded DART).
+			// Their own forecasts order them, so a train waiting for its timetable does not
+			// hold back one that leaves before it, while the pair still keeps the headway.
+			sort.SliceStable(known, func(i, j int) bool {
+				pi, pj := progress[known[i].id], progress[known[j].id]
+				if pi == pj {
+					return known[i].t < known[j].t
+				}
+				return pi > pj
+			})
 			h := dayHeadway[cx][i]
 			for j := 1; j < len(known); j++ {
 				a, b := known[j-1], &known[j]
