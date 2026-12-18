@@ -97,6 +97,9 @@ type Day struct {
 	entryMemoAt     float64
 	lastEntries     map[string]entryEst
 	originBoards    map[string][]Board // current issue only; timetable corroboration, not progress
+	issueBoards     map[string][]Board // current issue only; each train's rows the boards listed recently
+	positionLoss    bool               // current issue: the boards give most running trains no position
+	coordinateLoss  bool               // current issue: most running trains report no coordinates
 	boardOffset     int64
 	cancelledOrigin map[string]int64 // exact-service cancellation records owned by engine
 	previousOrigin  map[string]originForecast
@@ -228,6 +231,8 @@ func (d *Day) Ingest(n float64, trains []Train, routes map[string][]Stop, utcOff
 	sort.SliceStable(tt, func(i, j int) bool { return tt[i].ID < tt[j].ID })
 	s.Current = make(map[string]TrainState, len(tt))
 	d.originBoards = make(map[string][]Board)
+	d.issueBoards = make(map[string][]Board)
+	var running, noCoordinates, listed, placed int
 	d.boardOffset = utcOffset
 	b := BoardIssue{At: n, IDs: make([]string, 0, len(tt)), Rows: make(map[string]boardEvidence, len(tt))}
 	for _, t := range tt {
@@ -240,6 +245,34 @@ func (d *Day) Ingest(n float64, trains []Train, routes map[string][]Stop, utcOff
 		}
 		s.Current[id] = TrainState{Status: t.CurrentStatus, Lat: t.ReportedLat, LastDetail: wall(t.LastDetail), MovementEmpty: t.MovementEmpty}
 		b.Rows[id] = compactBoards(t.Boards)
+		var recent []Board
+		listedNow, placedNow := false, false
+		for _, row := range t.Boards {
+			age := d.boardRowAge(row, n)
+			if age < 0 || age > boardRecentAge {
+				continue
+			}
+			recent = append(recent, row)
+			if age <= boardCurrentAge {
+				listedNow = true
+				placedNow = placedNow || row.LastLocation != ""
+			}
+		}
+		if len(recent) > 0 {
+			d.issueBoards[id] = recent
+		}
+		if t.CurrentStatus == "R" {
+			running++
+			if t.ReportedLat == 0 {
+				noCoordinates++
+			}
+			if listedNow {
+				listed++
+				if placedNow {
+					placed++
+				}
+			}
+		}
 		if len(t.Boards) > 0 && t.CurrentStatus == "" && t.State == "scheduled" && trainKind(t.Code) == "DART" {
 			d.originBoards[id] = t.Boards
 		}
@@ -304,6 +337,13 @@ func (d *Day) Ingest(n float64, trains []Train, routes map[string][]Stop, utcOff
 			d.Routes[t.Code] = r
 		}
 	}
+	// Feed-wide losses, not one odd train. Position loss: the boards list running trains but give
+	// fewer than two in five a position. Only rows listed now count (boardCurrentAge): a train keeps
+	// its older rows, with the positions they had, after they drop off the boards. Coordinate loss:
+	// fewer than two in five running trains report coordinates.
+	// Across the Dec 8–14 captures no poll came close (at most 22% without current board text).
+	d.positionLoss = listed >= positionLossMinTrains && float64(placed) < positionLossShare*float64(listed)
+	d.coordinateLoss = running >= positionLossMinTrains && float64(running-noCoordinates) < positionLossShare*float64(running)
 	s.ActiveIDs = b.IDs
 	s.Boards = append(s.Boards, b)
 	d.same = nil
@@ -827,6 +867,30 @@ type originForecast struct {
 	route         string
 }
 
+// How long ago the boards listed a row. The app keeps a train's older rows, with the positions
+// and expected times they had, after they drop off the boards.
+const (
+	boardCurrentAge = 90  // s: the boards list the train now
+	boardRecentAge  = 300 // s: listed recently; a train can drop off a board minutes before it leaves
+)
+
+// boardRowAge is how long before the issue the app saw a row and the provider stamped it, whichever
+// is older; -1 if either is missing or after the issue.
+func (d *Day) boardRowAge(row Board, n float64) float64 {
+	seen := float64(row.Seen + d.boardOffset)
+	source := boardSourceClock(row.SourceTime)
+	if row.Seen <= 0 || seen > n || source <= 0 || source > seen {
+		return -1
+	}
+	return math.Max(n-seen, n-source)
+}
+
+// currentBoardRow: the boards list this row now.
+func (d *Day) currentBoardRow(row Board, n float64) bool {
+	age := d.boardRowAge(row, n)
+	return age >= 0 && age <= boardCurrentAge
+}
+
 // corroboratedLocalDeparture prevents a still-future local origin dropping solely
 // because scheduled entry crossed the fifteen-minute abstention boundary. A
 // forecast here remains timetable-based: it neither provides a movement anchor
@@ -842,10 +906,7 @@ func (d *Day) corroboratedLocalDeparture(id, entry string, seq []string, sched m
 	}
 	origin, downstream := false, false
 	for _, row := range d.originBoards[id] {
-		seen := float64(row.Seen + d.boardOffset)
-		source := boardSourceClock(row.SourceTime)
-		if row.Seen <= 0 || seen > n || n-seen > 90 || source <= 0 || source > n || n-source > 90 ||
-			!containsString(seq, row.Station) || row.LastLocation != "" {
+		if !d.currentBoardRow(row, n) || !containsString(seq, row.Station) || row.LastLocation != "" {
 			continue
 		}
 		if row.Station == entry {
@@ -895,7 +956,18 @@ func (d *Day) trainForecast(n float64, id string, targets []Key) (map[Key]Estima
 		if depart == 0 {
 			return nil, ""
 		}
-		if (st.Status != "R" || st.Lat == 0) && st.Status != "N" {
+		if d.positionLoss && st.Status == "R" && d.cancelledOrigin[id] == 0 {
+			// Most trains have no reported position, so a missing one says nothing about this
+			// train. The boards still give its expected time at the corridor: start it there rather
+			// than at its origin, and let similar trips carry it on to the crossings.
+			if k, t, ok := d.boardExpectedEntry(n, id, seq); ok {
+				same := d.same.tripsNear(dn, k, t, t)
+				return predict(id, t, Anchor{k.Code, k.Event, t}, seq, dn, kind, sched, targets, nil, nil, same), "board"
+			}
+		}
+		// A running train without coordinates is suspect when others report theirs. When neither
+		// boards nor coordinates place most trains, it is not, and is not withheld for it.
+		if (st.Status != "R" || st.Lat == 0) && st.Status != "N" && !(d.positionLoss && d.coordinateLoss && st.Status == "R" && d.cancelledOrigin[id] == 0) {
 			for _, c := range seq {
 				if _, onCorridor := ST[c]; onCorridor {
 					if entry := sched[c][0]; entry != 0 && entry-n < 900 &&
@@ -1069,4 +1141,57 @@ func (d *Day) boardsReportOutside(id, dn string, n float64) bool {
 		}
 	}
 	return false
+}
+
+// Feed-wide position loss (see Ingest): at least this many running trains, fewer than this share placed.
+const (
+	positionLossMinTrains = 5
+	positionLossShare     = 0.4
+)
+
+// boardExpectedEntry is the boards' own expected time at the first corridor station of the route,
+// for a train that no board or coordinate places. Rows the boards listed within boardRecentAge
+// count: in the Dec 8–11 captures, 12% of rows dropped off a board more than two minutes before the
+// train left that station, so a train missing from a board for a few minutes may still be due
+// there. A route starting in the corridor keeps its timetable departure, and an expected time more
+// than an hour from the timetable is not used. A time already past (the train is overdue there) is
+// taken as now.
+func (d *Day) boardExpectedEntry(n float64, id string, seq []string) (Key, float64, bool) {
+	rows := d.issueBoards[id]
+	if len(rows) == 0 || len(seq) == 0 {
+		return Key{}, 0, false
+	}
+	if _, onCorridor := ST[seq[0]]; onCorridor {
+		return Key{}, 0, false
+	}
+	for _, c := range seq[1:] {
+		if _, onCorridor := ST[c]; !onCorridor {
+			continue
+		}
+		var best Board
+		found := false
+		for _, r := range rows {
+			if r.Station == c && (r.ExpectedArrival != 0 || r.ExpectedDeparture != 0) && (!found || r.Seen > best.Seen) {
+				best, found = r, true
+			}
+		}
+		if !found {
+			continue
+		}
+		k, at := Key{c, "A"}, best.ExpectedArrival
+		if at == 0 {
+			k, at = Key{c, "D"}, best.ExpectedDeparture
+		}
+		t := float64(at + d.boardOffset)
+		s := d.sched(id, c)
+		ref := firstNonzero(s[0], s[1])
+		if k.Event == "D" {
+			ref = firstNonzero(s[1], s[0])
+		}
+		if ref == 0 || math.Abs(t-ref) > 3600 {
+			return Key{}, 0, false
+		}
+		return k, math.Max(t, n), true
+	}
+	return Key{}, 0, false
 }
