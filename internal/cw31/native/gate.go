@@ -23,13 +23,19 @@ type gateParams struct {
 	triggerN, triggerS                               float64
 }
 
+type gateOpeningDefaults struct {
+	lead, release, triggerN, triggerS float64
+}
+
+var gateDefaultsByCrossing = map[string]gateOpeningDefaults{
+	"lansdowne":  {lead: 143.1, release: 22.8, triggerS: 5.5},
+	"serpentine": {lead: 142.6, release: 20.1, triggerN: 25.0, triggerS: 18.2},
+}
+
 func crossingGateParams(cx string, over map[string]map[string]float64) gateParams {
 	p := gateParams{lead: 145, release: 25, gap: -5, maxHold: 230, reopen: 30, recloseLead: 50}
-	switch cx {
-	case "lansdowne":
-		p.lead, p.release, p.triggerS = 143.1, 22.8, 5.5
-	case "serpentine":
-		p.lead, p.release, p.triggerS, p.triggerN = 142.6, 20.1, 18.2, 25.0
+	if defaults, ok := gateDefaultsByCrossing[cx]; ok {
+		p.lead, p.release, p.triggerN, p.triggerS = defaults.lead, defaults.release, defaults.triggerN, defaults.triggerS
 	}
 	o, ok := over[cx]
 	if !ok {
@@ -240,16 +246,15 @@ func VisiblePassage(direction, crossing string, stamps map[Key]float64) (float64
 	return 0, false
 }
 
+var gateMarkersByCrossingDirection = map[closingKey]Key{
+	{"lansdowne", "S"}:  {"GCDK", "A"},
+	{"serpentine", "S"}: {"GCDK", "D"},
+	{"serpentine", "N"}: {"SIDNY", "D"},
+}
+
 func gateTrigger(cx, dn string) (Key, bool) {
-	switch {
-	case cx == "lansdowne" && dn == "S":
-		return Key{"GCDK", "A"}, true
-	case cx == "serpentine" && dn == "S":
-		return Key{"GCDK", "D"}, true
-	case cx == "serpentine" && dn == "N":
-		return Key{"SIDNY", "D"}, true
-	}
-	return Key{}, false
+	key, ok := gateMarkersByCrossingDirection[closingKey{cx, dn}]
+	return key, ok
 }
 
 func gateTravel(a, b string) float64 { return math.Abs(CX[a]-CX[b]) * 1000 / gateMaxSpeed }

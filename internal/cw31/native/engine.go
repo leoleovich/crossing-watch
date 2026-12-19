@@ -28,14 +28,14 @@ type Result struct {
 }
 
 type Engine struct {
-	history                      *History
-	params                       map[string]map[string]float64
-	theta                        float64
-	date                         string
-	offset                       int
-	day                          *Day
-	dropout                      dropoutState
-	sydneyPrior, sandymountPrior sydneyPublished
+	history      *History
+	params       map[string]map[string]float64
+	theta        float64
+	date         string
+	offset       int
+	day          *Day
+	dropout      dropoutState
+	closingPrior map[string]closingHistory
 }
 
 func NewEngine() (*Engine, error) {
@@ -72,12 +72,12 @@ func (e *Engine) Predict(ctx context.Context, req Request) (Result, error) {
 		}
 		e.day, e.date, e.offset = day, date, req.UTCOffset
 		e.dropout = dropoutState{}
-		e.sydneyPrior, e.sandymountPrior = sydneyPublished{}, sydneyPublished{}
+		e.closingPrior = nil
 	}
 	e.dropout.cancel(req)
 	if !req.Available || len(req.Trains) == 0 {
 		e.dropout.prune(req.Epoch)
-		e.sydneyPrior, e.sandymountPrior = sydneyPublished{}, sydneyPublished{}
+		e.closingPrior = nil
 		return result, nil
 	}
 	real := req.Trains
@@ -166,16 +166,13 @@ func (e *Engine) Predict(ctx context.Context, req Request) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	sandymountStock := append([]GateWindow(nil), raw["sandymount"]...)
-	trySandymountDepartureStart(gateInput, raw["sandymount"])
-	trySandymountSouthBoardStart(n, req.UTCOffset, raw["sandymount"], byID)
-	e.sandymountPrior.protect(req.Epoch, req.UTCOffset, sandymountStock, raw["sandymount"], cross, held["sandymount"], "sandymount")
-	sydneyStock := append([]GateWindow(nil), raw["sydney"]...)
-	trySydneyDepartureStart(gateInput, raw["sydney"], func(id string) float64 {
-		key := Key{"SMONT", "D"}
-		return day.TrainForecast(n, id, []Key{key})[key][0]
-	})
-	e.sydneyPrior.protect(req.Epoch, req.UTCOffset, sydneyStock, raw["sydney"], cross, held["sydney"], "sydney")
+	for _, cx := range closingCrossings {
+		stock := append([]GateWindow(nil), raw[cx]...)
+		refineClosingStarts(gateInput, cx, raw[cx], byID, req.UTCOffset, held[cx], func(id string, key Key) Estimate {
+			return day.TrainForecast(n, id, []Key{key})[key]
+		})
+		e.closingPrior[cx].protect(req.Epoch, req.UTCOffset, stock, raw[cx], cross, held[cx], cx)
+	}
 	result, err := serializeForecast(req.Epoch, req.UTCOffset, raw, held, cross, byID, func(id, cx string) (float64, bool) {
 		return VisiblePassage(directions[id], cx, asOf[id])
 	})
@@ -186,8 +183,10 @@ func (e *Engine) Predict(ctx context.Context, req Request) (Result, error) {
 			}
 			result.CarriedDirections[id] = directions[id]
 		}
-		e.sydneyPrior.remember(req.Epoch, result.Windows["sydney"])
-		e.sandymountPrior.remember(req.Epoch, result.Windows["sandymount"])
+		e.closingPrior = make(map[string]closingHistory, len(closingCrossings))
+		for _, cx := range closingCrossings {
+			e.closingPrior[cx] = makeClosingHistory(req.Epoch, result.Windows[cx])
+		}
 		e.dropout.observe(req.Epoch, req.UTCOffset, real, result, asOf)
 		day.rememberOriginWindows(n, result)
 	}
