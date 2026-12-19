@@ -34,6 +34,7 @@ type GateInput struct {
 	CarryCrossings map[string]map[string]bool // optional restriction for carried train IDs
 	Over           map[string]map[string]float64
 	Theta          float64
+	joinRetry      map[string]gateJoinPair
 }
 
 func VisiblePassage(direction, crossing string, stamps map[Key]float64) (float64, bool) {

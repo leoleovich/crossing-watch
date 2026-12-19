@@ -1,6 +1,6 @@
 # Crossing Watch: barrier forecast design and acceptance criteria
 
-**Current design:** v1.0.24. This is the single design reference for Lansdowne Road, Serpentine Avenue, Sandymount Avenue, Sydney Parade Avenue and Merrion Gates. The requirements apply to future changes too; the section below distinguishes what is deployed from what still needs work. Crossing Watch estimates road delays; it neither observes nor controls barriers or signals.
+**Current design:** v1.0.25. This is the single design reference for Lansdowne Road, Serpentine Avenue, Sandymount Avenue, Sydney Parade Avenue and Merrion Gates. The requirements apply to future changes too; the section below distinguishes what is deployed from what still needs work. Crossing Watch estimates road delays; it neither observes nor controls barriers or signals.
 
 The forecast engine drops a window if its serialized end is at or before the issue second. An expired window must not invalidate other forecasts in the same update. This does not change train timing or gate-cycle rules.
 
@@ -15,6 +15,8 @@ The forecast engine drops a window if its serialized end is at or before the iss
 | Opposing pair with supported continuity | +180 s | +115 s | One 2-train closure, no gap, even if passages are more than a minute apart |
 | Opposing pair with a short opening | +180 s | +203 s | 1+1 with a 23-second opening |
 | Incompatible same-direction forecasts | +180 s | +193 s | No road-state claim for that span; both trains retained |
+
+**Refresh stability:** If three trains switch from an opposing pair plus a following single to a single plus a different opposing pair, recheck the prior pairing only while the current nominal closures still overlap. The following train must have unchanged approach evidence and nearly unchanged independent timing. A recheck uses current inputs across the whole route, must keep the current first closing, and must leave at least 20 seconds of predicted fully open road. It cannot change a confirmed event or carry forward a previous retry. This is not a three-train closure.
 
 **Current limits:** The gate model does not publish three-train cycles. The documented long-distance exception is a requirement for a future, independently validated capability, not a feature currently enabled. The cycle check does not repair underlying passage ETA errors. It withholds a road prediction when the inputs cannot support a feasible sequence. A missing feed is not a forecast of an open road.
 

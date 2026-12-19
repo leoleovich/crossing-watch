@@ -12,7 +12,7 @@ type gateCandidate struct {
 	observedTriggerAmber         bool
 }
 
-func fitGateCycles(inputs []gateCandidate, p gateParams, theta float64, locked map[string]bool, allowHold bool) ([]GateWindow, map[string]float64) {
+func fitGateCycles(inputs []gateCandidate, p gateParams, theta float64, locked map[string]bool, allowHold bool, retry ...gateJoinPair) ([]GateWindow, map[string]float64) {
 	rem := append([]gateCandidate(nil), inputs...)
 	sort.Slice(rem, func(i, j int) bool {
 		a, b := rem[i], rem[j]
@@ -66,7 +66,11 @@ func fitGateCycles(inputs []gateCandidate, p gateParams, theta float64, locked m
 				// to the uncertainty threshold for an unobserved approach.
 				observedOverlap := j == 0 && b.observedTriggerAmber && locked[b.id] &&
 					b.amber >= w.Start && b.amber < w.End && b.passage >= a.amber+p.recloseLead
-				if pJoin >= theta || observedOverlap {
+				// Even on a retry, an old pairing is eligible only if
+				// the current nominal closing overlaps the other closure.
+				stillOverlaps := len(retry) > 0 && retry[0] == (gateJoinPair{a.id, b.id}) &&
+					allowHold && !locked[a.id] && !locked[b.id] && b.amber < w.End
+				if pJoin >= theta || observedOverlap || stillOverlaps {
 					if b.amber < a.amber { // held cycle: the partner's amber precedes the queued reopening end
 						if b.amber >= out[len(out)-1].End+gateMinOpen {
 							a.amber, w.Start = b.amber, b.amber // the opening still lasts gateMinOpen

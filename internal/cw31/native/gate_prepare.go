@@ -136,7 +136,7 @@ func (p preparedGate) crossing(cx string, late map[string]float64, allowHold boo
 		}
 		rows = append(rows, gateCandidate{id: id, amber: amber, clear: clear, passage: t, sigma: p.sigma[cx][id], direction: dn, observedTriggerAmber: observedTriggerAmber})
 	}
-	return fitGateCycles(rows, s, p.in.Theta, p.locked[cx], allowHold)
+	return fitGateCycles(rows, s, p.in.Theta, p.locked[cx], allowHold, p.in.joinRetry[cx])
 }
 
 // triggerStart is the closing implied by a trigger event. A trigger more than

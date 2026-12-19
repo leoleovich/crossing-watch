@@ -26,14 +26,15 @@ type Result struct {
 }
 
 type Engine struct {
-	history      *History
-	params       map[string]map[string]float64
-	theta        float64
-	date         string
-	offset       int
-	day          *Day
-	dropout      dropoutState
-	closingPrior map[string]closingHistory
+	history       *History
+	params        map[string]map[string]float64
+	theta         float64
+	date          string
+	offset        int
+	day           *Day
+	dropout       dropoutState
+	closingPrior  map[string]closingHistory
+	groupingPrior groupingHistory
 }
 
 func NewEngine() (*Engine, error) {
@@ -71,11 +72,13 @@ func (e *Engine) Predict(ctx context.Context, req Request) (Result, error) {
 		e.day, e.date, e.offset = day, date, req.UTCOffset
 		e.dropout = dropoutState{}
 		e.closingPrior = nil
+		e.groupingPrior = groupingHistory{}
 	}
 	e.dropout.cancel(req)
 	if !req.Available || len(req.Trains) == 0 {
 		e.dropout.prune(req.Epoch)
 		e.closingPrior = nil
+		e.groupingPrior = groupingHistory{}
 		return result, nil
 	}
 	real := req.Trains
@@ -152,6 +155,27 @@ func (e *Engine) Predict(ctx context.Context, req Request) (Result, error) {
 		carries = nil
 		raw, held = GateForecast(gateInput)
 	}
+	// Remember the stock grouping, not a restored pairing: a retry cannot
+	// reinforce itself through successive refreshes.
+	prior := groupingHistory{
+		issue: n, windows: make(map[string][]GateWindow, len(raw)), estimates: cross, holds: held, evidence: asOf,
+		trains: make(map[string]groupingTrainEvidence, len(real)),
+	}
+	for _, t := range real {
+		prior.trains[t.ID] = groupingEvidence(t)
+	}
+	for cx, rows := range raw {
+		prior.windows[cx] = append([]GateWindow(nil), rows...)
+	}
+	if len(real) == len(req.Trains) {
+		if r, ok := e.groupingPrior.retry(gateInput, raw, byID); ok {
+			alternative := gateInput
+			alternative.joinRetry = map[string]gateJoinPair{r.crossing: r.pair}
+			if w, h := GateForecast(alternative); r.accepts(w, h, gateInput) {
+				raw, held = w, h
+			}
+		}
+	}
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
@@ -177,6 +201,7 @@ func (e *Engine) Predict(ctx context.Context, req Request) (Result, error) {
 		for _, cx := range CrossingOrder {
 			e.closingPrior[cx] = makeClosingHistory(req.Epoch, result.Windows[cx])
 		}
+		e.groupingPrior = prior
 		e.dropout.observe(req.Epoch, req.UTCOffset, real, result, asOf)
 		day.rememberOriginWindows(n, result)
 	}
