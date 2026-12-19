@@ -87,7 +87,7 @@ func TestGateObservedAmberBeforeQueuedWindowWithRegularHeadways(t *testing.T) {
 		"E1": {{"cx", cx}: {now + 323, now + 318, now + 328, 5}},
 		"E2": {{"cx", cx}: {now + 506, now + 501, now + 511, 5}},
 	}, Stamps: map[string]map[Key]float64{"E2": {{"GCDK", "A"}: now + 325 - 5.5}},
-		PredictArrival: func(id string) (float64, bool) { return now + 242.2, id == "P0" }}
+		PredictEvent: func(id string, _ Key) (float64, bool) { return now + 242.2, id == "P0" }}
 	ws, h, tier, _ := gateForecastTier(in)
 	t.Logf("Regular headways: tier=%s windows=%+v held=%v", tier, ws[cx], h[cx])
 	for _, w := range ws[cx] {

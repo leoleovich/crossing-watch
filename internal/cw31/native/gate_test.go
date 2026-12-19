@@ -294,7 +294,7 @@ func gateStressScenario(r *rand.Rand, spacing string, chaos, conflict bool) gate
 	c := gateStressCase{in: GateInput{Issue: now, Theta: .6, Directions: map[string]string{}, Forecasts: map[string]map[Key]Estimate{},
 		Stamps: map[string]map[Key]float64{}}, passage: map[string]map[string]float64{}}
 	rear := map[string]float64{}
-	c.in.PredictArrival = func(id string) (float64, bool) { v, ok := rear[id]; return v, ok }
+	c.in.PredictEvent = func(id string, _ Key) (float64, bool) { v, ok := rear[id]; return v, ok }
 	for _, dn := range []string{"S", "N"} {
 		k := 0
 		for x := r.Float64()*400 - 200; x < 1800; x += gap[0] + r.Float64()*gap[1] {

@@ -1,6 +1,6 @@
 # Crossing Watch: barrier forecast design and acceptance criteria
 
-**Current design:** v1.0.23. This is the single design reference for Lansdowne Road, Serpentine Avenue, Sandymount Avenue, Sydney Parade Avenue and Merrion Gates. The requirements apply to future changes too; the section below distinguishes what is deployed from what still needs work. Crossing Watch estimates road delays; it neither observes nor controls barriers or signals.
+**Current design:** v1.0.24. This is the single design reference for Lansdowne Road, Serpentine Avenue, Sandymount Avenue, Sydney Parade Avenue and Merrion Gates. The requirements apply to future changes too; the section below distinguishes what is deployed from what still needs work. Crossing Watch estimates road delays; it neither observes nor controls barriers or signals.
 
 The forecast engine drops a window if its serialized end is at or before the issue second. An expired window must not invalidate other forecasts in the same update. This does not change train timing or gate-cycle rules.
 
@@ -82,6 +82,12 @@ Use the [README geometry](../README.md#track-positions) for current along-track 
 - **Do not ship shortcuts:** Preserve negative tests for a hard cap, arbitrary gap padding, fixed offsets and smoothing that hides real forecast changes. A wider closed window that reduces false opens by hiding genuine reopenings is not an improvement. Keep train-timing candidates separate from release approval for gate membership and road-state changes.
 
 **Current implementation:** `internal/cw31/native` estimates train timings and fits gate cycles in-process in Go; `internal/app/cw31.go` validates and serves the results. Unavailable spans use `gateForecastUnavailable` with `candidateTrains`, not a closure train count. `internal/web/index.html` draws the model's validated cycles. The default cw3.1 model uses public rail movements and a bundled movement-history seed; no private observations or app captures are embedded.
+
+### Code layout
+
+- `internal/corridor` owns station and crossing geometry and route order. `internal/cw31/native/crossing_profiles.go` is the one place for crossing-specific model parameters: baseline gate timing, headway, and optional per-direction approach and rear-clearance markers.
+- Every crossing uses the same forecast pipeline. The service-day code collects issue-time evidence and forecasts train passages; the gate code prepares train inputs and fits the cycles; the closing-start code evaluates the profile for each member of an already supported cycle. A profile without an extra marker keeps its baseline estimate. This step does not decide which trains share a closure.
+- The model converts the result to forecast windows in `forecast_output.go`. The app adapts the feed and validates the result before the HTTP handlers serve it. Tracker code is grouped by ingestion, service lifecycle, trajectory, positioning evidence and prediction.
 
 **Brief feed dropout (CW-07).** An isolated missing DART can still be forecast for up to 300 seconds from its last input row, using recent observed station movement and crossing estimates that were already supported and due within 15 minutes at that last observation. Crossing estimates expire individually; finished crossings do not count toward the broad-loss check. This is keyed to the exact service date and train, uses no extra feed requests, and does not refresh old observation times. Other trains’ trajectory estimates are computed from real input. A service replacement, explicit cancellation notice, wrong-side filter, or an expired passage estimate prevents carry. A whole-feed outage does not generate forecasts from saved trains. If a carried train makes the barrier solver unable to resolve a cycle, retry without the carried trains.
 

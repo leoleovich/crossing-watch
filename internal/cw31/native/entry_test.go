@@ -75,7 +75,7 @@ func TestEntryEstimateQueuesBehindTrainAhead(t *testing.T) {
 	d := entryDay(t, 3400, trains, routes)
 	ahead, _, _ := d.entryEstimate(3400, "E100|d")
 	got, _, ok := d.entryEstimate(3400, "E101|d")
-	if h := dayHeadway[dayCrossings[0]][1]; !ok || got < ahead+h {
+	if h := crossingProfileFor(CrossingOrder[0]).headway[1]; !ok || got < ahead+h {
 		t.Fatalf("queued train at %v, ahead at %v: want >= ahead+%v", got, ahead, h)
 	}
 }
@@ -140,7 +140,7 @@ func TestEntryEstimateQueuesBehindTrainJustRecorded(t *testing.T) {
 	trains := []Train{entryTrain("E099|d", 2400, 3340), entryTrain("E100|d", 3400, 0)}
 	d := entryDay(t, 3350, trains, routes)
 	got, _, ok := d.entryEstimate(3350, "E100|d")
-	if h := dayHeadway[dayCrossings[0]][1]; !ok || got < 3340+h {
+	if h := crossingProfileFor(CrossingOrder[0]).headway[1]; !ok || got < 3340+h {
 		t.Fatalf("placed at %v, %v s behind a train recorded at the entry at 3340; want >= %v", got, got-3340, 3340+h)
 	}
 }
@@ -206,7 +206,7 @@ func TestEntryEstimateDenseQueueKeepsTimetableOrder(t *testing.T) {
 		trains = append(trains, entryTrain(id, 3000+float64(60*i), 0))
 	}
 	d := entryDay(t, 2000, trains, routes)
-	h := dayHeadway[dayCrossings[0]][1]
+	h := crossingProfileFor(CrossingOrder[0]).headway[1]
 	got := make([]float64, k)
 	for i := k - 1; i >= 0; i-- { // latest-scheduled first: the deepest chain
 		v, _, ok := d.entryEstimate(2000, ids[i])

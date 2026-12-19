@@ -33,8 +33,11 @@ func closingSignal(in GateInput, t Train, m closingMarker, offset int, proposed 
 // Refine only a supported closure, staying outside grouping and passage estimation.
 // The existing cycle's earliest member lead is reconciled to its start. Candidate
 // starts are computed for each member independently, then take the earliest.
-func refineClosingStarts(in GateInput, cx string, windows []GateWindow, trains map[string]Train,
+func (profile crossingProfile) refineClosingStarts(in GateInput, cx string, windows []GateWindow, trains map[string]Train,
 	offset int, held map[string]float64, estimate closingEstimate) {
+	if len(profile.direction["N"].closing) == 0 && len(profile.direction["S"].closing) == 0 {
+		return
+	}
 	params := crossingGateParams(cx, in.Over)
 	for i := range windows {
 		w := &windows[i]
@@ -72,7 +75,7 @@ func refineClosingStarts(in GateInput, cx string, windows []GateWindow, trains m
 				eta = held[id]
 			}
 			start := eta - params.lead + delta
-			rule, ok := closingPolicyFor(cx, d, t.Kind)
+			rule, ok := profile.closingPolicyFor(d, t.Kind)
 			if ok && start < in.Issue+rule.lookahead &&
 				(!rule.futureOnly || start > in.Issue) &&
 				(rule.previousGap == 0 || i == 0 || w.Start-windows[i-1].End >= rule.previousGap) &&
