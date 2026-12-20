@@ -62,7 +62,7 @@ func prepareGate(in GateInput) preparedGate {
 			}
 			sigma := 5.0
 			if !seen {
-				q, ok := fc[Key{"cx", cx}]
+				q, ok := fc[Key{Code: "cx", Event: cx}]
 				if !ok {
 					continue
 				}

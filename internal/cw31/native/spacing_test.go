@@ -40,7 +40,7 @@ func TestSpacingTieAtSameStationFollowsForecastsNotTrainIDs(t *testing.T) {
 		{ID: "A610|08 Dec 2026", Code: "A610", Direction: "S", CurrentStatus: "R", Stops: stops(long, n-760)},
 		{ID: "E241|08 Dec 2026", Code: "E241", Direction: "S", CurrentStatus: "R", Stops: stops(dart, n-30)},
 	}
-	lansdowne := Key{"cx", "lansdowne"}
+	lansdowne := Key{Code: "cx", Event: "lansdowne"}
 	forecast := func(order []Train) map[string]map[Key]Estimate {
 		d, err := NewDay("2026-12-08", e.history)
 		if err != nil {

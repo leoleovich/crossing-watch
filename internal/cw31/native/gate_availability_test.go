@@ -16,11 +16,11 @@ func TestGateSameDirectionObservedAmberBeforeQueuedWindow(t *testing.T) {
 			Issue: anchor + 180, Theta: .6,
 			Directions: map[string]string{"E0": "S", "E1": "S", "E2": "S"},
 			Forecasts: map[string]map[Key]Estimate{
-				"E0": {{"cx", "serpentine"}: {anchor + 140, anchor + 135, anchor + 145, 5}},
-				"E1": {{"cx", "serpentine"}: {anchor + 180, anchor + 175, anchor + 185, 5}},
-				"E2": {{"cx", "serpentine"}: {anchor + 260, anchor + 255, anchor + 265, 5}},
+				"E0": {{Code: "cx", Event: "serpentine"}: {anchor + 140, anchor + 135, anchor + 145, 5}},
+				"E1": {{Code: "cx", Event: "serpentine"}: {anchor + 180, anchor + 175, anchor + 185, 5}},
+				"E2": {{Code: "cx", Event: "serpentine"}: {anchor + 260, anchor + 255, anchor + 265, 5}},
 			},
-			Stamps: map[string]map[Key]float64{"E2": {{"GCDK", "D"}: anchor + amber - 18.2}},
+			Stamps: map[string]map[Key]float64{"E2": {{Code: "GCDK", Event: "D"}: anchor + amber - 18.2}},
 		}
 		ws, h, tier, _ := gateForecastTier(in)
 		if tier != "holds" {
@@ -83,10 +83,10 @@ func TestGateObservedAmberBeforeQueuedWindowWithRegularHeadways(t *testing.T) {
 	const now = 1800000000
 	const cx = "lansdowne"
 	in := GateInput{Issue: now + 325, Theta: .6, Directions: map[string]string{"P0": "S", "E1": "S", "E2": "S"}, Forecasts: map[string]map[Key]Estimate{
-		"P0": {{"cx", cx}: {now + 140, now + 135, now + 145, 5}},
-		"E1": {{"cx", cx}: {now + 323, now + 318, now + 328, 5}},
-		"E2": {{"cx", cx}: {now + 506, now + 501, now + 511, 5}},
-	}, Stamps: map[string]map[Key]float64{"E2": {{"GCDK", "A"}: now + 325 - 5.5}},
+		"P0": {{Code: "cx", Event: cx}: {now + 140, now + 135, now + 145, 5}},
+		"E1": {{Code: "cx", Event: cx}: {now + 323, now + 318, now + 328, 5}},
+		"E2": {{Code: "cx", Event: cx}: {now + 506, now + 501, now + 511, 5}},
+	}, Stamps: map[string]map[Key]float64{"E2": {{Code: "GCDK", Event: "A"}: now + 325 - 5.5}},
 		PredictEvent: func(id string, _ Key) (float64, bool) { return now + 242.2, id == "P0" }}
 	ws, h, tier, _ := gateForecastTier(in)
 	t.Logf("Regular headways: tier=%s windows=%+v held=%v", tier, ws[cx], h[cx])

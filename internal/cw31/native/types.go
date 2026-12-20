@@ -2,21 +2,20 @@
 package native
 
 import (
-	"sort"
+	"maps"
+	"slices"
 
 	"crossingwatch/internal/corridor"
+	"crossingwatch/internal/cw31/trajectory"
 )
 
-type Key struct{ Code, Event string }
-type Estimate [4]float64 // median, p10, p90, sample count
-type Anchor struct {
-	Code, Event string
-	Time        float64
-}
-type Constraint struct {
-	Key    Key
-	Lo, Hi *float64
-}
+// Key and its timing types are shared with the trajectory and gate stages.
+type Key = trajectory.Key
+type Estimate = trajectory.Estimate
+type Anchor = trajectory.Anchor
+type Constraint = trajectory.Constraint
+type Trip = trajectory.Trip
+type Forecaster = trajectory.Forecaster
 
 var ST = corridor.Stations()
 var CX, CrossingOrder = crossingGeometry()
@@ -32,37 +31,8 @@ func crossingGeometry() (map[string]float64, []string) {
 	return distances, order
 }
 
-// bracket finds the nearest available station on each side, returned in travel order.
-func bracket(direction string, km float64, codes []string) (string, string, bool) {
-	lo, hi := "", ""
-	var atLo, atHi float64
-	for _, c := range codes {
-		x, ok := ST[c]
-		if !ok {
-			continue
-		}
-		if x == km {
-			return "", "", false // the interpolation requires strictly bracketing the crossing
-		}
-		if x < km && (lo == "" || x > atLo) {
-			lo, atLo = c, x
-		} else if x > km && (hi == "" || x < atHi) {
-			hi, atHi = c, x
-		}
-	}
-	if direction == "N" {
-		lo, hi = hi, lo
-	}
-	return lo, hi, lo != "" && hi != ""
-}
-
 func orderedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
+	return slices.Sorted(maps.Keys(m))
 }
 
 type Request struct {

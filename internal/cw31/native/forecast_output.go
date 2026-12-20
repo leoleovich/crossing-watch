@@ -27,7 +27,7 @@ func serializeForecast(epoch int64, offset int, raw map[string][]GateWindow, hel
 				if !ok {
 					return result, fmt.Errorf("missing train for barrier member")
 				}
-				p, hasPrediction := cross[id][Key{"cx", cx}]
+				p, hasPrediction := cross[id][Key{Code: "cx", Event: cx}]
 				eta, actual := passage(id, cx)
 				if !actual {
 					h, heldHere := held[cx][id]

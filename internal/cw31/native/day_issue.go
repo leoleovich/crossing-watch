@@ -32,7 +32,7 @@ func (d *Day) IssueForecast(n float64) map[string]map[Key]Estimate {
 		t  float64
 	}
 	for _, cx := range CrossingOrder {
-		key := Key{"cx", cx}
+		key := Key{Code: "cx", Event: cx}
 		for i, dn := range [2]string{"N", "S"} {
 			var known []item
 			for _, id := range d.State.ActiveIDs {

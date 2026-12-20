@@ -1,7 +1,10 @@
 package native
 
 import (
+	"crossingwatch/internal/cw31/trajectory"
 	"fmt"
+
+	"crossingwatch/internal/cw31/history"
 	"sort"
 	"strings"
 	"time"
@@ -104,7 +107,7 @@ type Day struct {
 	previousOrigin  map[string]originForecast
 }
 
-func NewDay(date string, history *History, states ...*State) (*Day, error) {
+func NewDay(date string, history *history.History, states ...*State) (*Day, error) {
 	current, err := time.Parse(time.DateOnly, date)
 	if err != nil {
 		return nil, err
@@ -163,10 +166,10 @@ func NewDay(date string, history *History, states ...*State) (*Day, error) {
 				route.Seq = append(route.Seq, c)
 				route.Schedule[c] = [2]float64{nonzeroSub(stop.ScheduledA, midnight), nonzeroSub(stop.ScheduledD, midnight)}
 				if stop.Arrival != 0 {
-					ev[Key{c, "A"}] = stop.Arrival
+					ev[Key{Code: c, Event: "A"}] = stop.Arrival
 				}
 				if stop.Departure != 0 {
-					ev[Key{c, "D"}] = stop.Departure
+					ev[Key{Code: c, Event: "D"}] = stop.Departure
 					if stop.ScheduledD != 0 && !origins[c] {
 						key := [2]string{train.Code, c}
 						d.originLag[key] = append(d.originLag[key], stop.Departure-stop.ScheduledD)
@@ -176,14 +179,14 @@ func NewDay(date string, history *History, states ...*State) (*Day, error) {
 			}
 			d.Routes[train.Code] = route
 			if train.Direction != "" && len(ev) >= 4 {
-				trips = append(trips, NewTrip(train.ID, train.Direction, trainKind(train.Code), route.Seq, ev, nil))
+				trips = append(trips, trajectory.NewTrip(train.ID, train.Direction, trainKind(train.Code), route.Seq, ev, nil))
 			}
 		}
 	}
 	if len(d.HistoryDates) < 10 {
 		return nil, fmt.Errorf("not enough public movement history")
 	}
-	d.forecaster = NewForecaster(trips)
+	d.forecaster = trajectory.NewForecaster(trips)
 	return d, nil
 }
 

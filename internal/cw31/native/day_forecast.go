@@ -71,6 +71,17 @@ func (d *Day) corroboratedLocalDeparture(id, entry string, seq []string, sched m
 	return origin && downstream
 }
 
+// withNearbyDeparture binds crossing policy without making the trajectory
+// estimator choose crossings or depend on the barrier solver.
+func withNearbyDeparture(f *Forecaster) func(string, float64, Anchor, []string, string, string, map[string][2]float64, []Key, *float64, []Constraint, []*Trip) map[Key]Estimate {
+	return func(id string, at float64, a Anchor, seq []string, direction, kind string, sched map[string][2]float64, targets []Key, soft *float64, hard []Constraint, same []*Trip) map[Key]Estimate {
+		if direction != "S" {
+			return f.PredictTrain(id, at, a, seq, direction, kind, sched, targets, soft, hard, same)
+		}
+		return f.PredictWithDepartureFloor(Key{Code: "SMONT", Event: "D"}, "sandymount", id, at, a, seq, direction, kind, sched, targets, soft, hard, same)
+	}
+}
+
 func (d *Day) trainForecast(n float64, id string, targets []Key) (map[Key]Estimate, string) {
 	dn := d.State.Meta[id].Direction
 	if dn != "N" && dn != "S" {
@@ -93,7 +104,7 @@ func (d *Day) trainForecast(n float64, id string, targets []Key) (map[Key]Estima
 	}
 	predict := d.forecaster.PredictTrain
 	if standard && kind == "DART" && dn == "S" {
-		predict = d.forecaster.predictWithNearbyDeparture
+		predict = withNearbyDeparture(d.forecaster)
 	}
 	if d.same == nil {
 		d.RebuildSameDay()
@@ -112,7 +123,7 @@ func (d *Day) trainForecast(n float64, id string, targets []Key) (map[Key]Estima
 			// than at its origin, and let similar trips carry it on to the crossings.
 			if k, t, ok := d.boardExpectedEntry(n, id, seq); ok {
 				same := d.same.tripsNear(dn, k, t, t)
-				return predict(id, t, Anchor{k.Code, k.Event, t}, seq, dn, kind, sched, targets, nil, nil, same), "board"
+				return predict(id, t, Anchor{Code: k.Code, Event: k.Event, Time: t}, seq, dn, kind, sched, targets, nil, nil, same), "board"
 			}
 		}
 		// A running train without coordinates is suspect when others report theirs. When neither
@@ -130,17 +141,17 @@ func (d *Day) trainForecast(n float64, id string, targets []Key) (map[Key]Estima
 		}
 		if useEntryEstimate {
 			if t, entry, ok := d.entryEstimate(n, id); ok {
-				k := Key{entry, "A"}
+				k := Key{Code: entry, Event: "A"}
 				same := d.same.tripsNear(dn, k, t, t)
-				return predict(id, t, Anchor{entry, "A", t}, seq, dn, kind, sched, targets, nil, nil, same), "entry"
+				return predict(id, t, Anchor{Code: entry, Event: "A", Time: t}, seq, dn, kind, sched, targets, nil, nil, same), "entry"
 			}
 		}
 		t0 := math.Max(depart+d.originLateness(code, org, depart, n), n)
-		k := Key{org, "D"}
+		k := Key{Code: org, Event: "D"}
 		same := d.same.tripsNear(dn, k, t0, t0)
-		return predict(id, t0, Anchor{org, "D", t0}, seq, dn, kind, sched, targets, nil, nil, same), "origin"
+		return predict(id, t0, Anchor{Code: org, Event: "D", Time: t0}, seq, dn, kind, sched, targets, nil, nil, same), "origin"
 	}
-	k := Key{anchor.Code, anchor.Event}
+	k := Key{Code: anchor.Code, Event: anchor.Event}
 	soft := n
 	if l := len(d.State.Boards); l > 0 {
 		soft = firstNonzero(d.State.Boards[l-1].Rows[id].Latest, n)
@@ -163,7 +174,7 @@ func (d *Day) trainForecast(n float64, id string, targets []Key) (map[Key]Estima
 				if 2*pos[c]+i <= posA {
 					continue
 				}
-				tg := Key{c, event}
+				tg := Key{Code: c, Event: event}
 				seen := d.State.Stamps[id][tg]
 				if len(seen) == 0 || seen[0].At > n {
 					t := st.LastDetail - d.forecaster.P["move_lag"]

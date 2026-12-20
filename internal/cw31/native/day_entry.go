@@ -97,7 +97,7 @@ func (d *Day) entryEstimates(n float64) map[string]entryEst {
 					continue
 				}
 				if p.lazy { // its own forecast of the entry arrival, computed once
-					ek := Key{p.entry, "A"}
+					ek := Key{Code: p.entry, Event: "A"}
 					fc, _ := d.trainForecast(n, prev, []Key{ek})
 					q, has := fc[ek]
 					p.t, p.ok, p.lazy = q[0], has, false
@@ -132,7 +132,7 @@ func (d *Day) entryBase(n float64, id string) entryEst {
 		if _, onCorridor := ST[a.Code]; onCorridor {
 			var at float64
 			for _, ev := range [2]string{"A", "D"} {
-				for _, s := range d.State.Stamps[id][Key{entry, ev}] {
+				for _, s := range d.State.Stamps[id][Key{Code: entry, Event: ev}] {
 					if s.At <= n {
 						at = s.Time
 					}
@@ -201,7 +201,7 @@ func (d *Day) recentEntryLateness(id, dn, c string, n float64) []float64 {
 				continue
 			}
 			var t float64
-			for _, st := range d.State.Stamps[other][Key{c, ev}] {
+			for _, st := range d.State.Stamps[other][Key{Code: c, Event: ev}] {
 				if st.At <= n {
 					t = st.Time
 				}

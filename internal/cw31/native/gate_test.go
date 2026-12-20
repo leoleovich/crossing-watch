@@ -18,7 +18,7 @@ func TestGateCyclesSeparateFollowingAndJoinOpposing(t *testing.T) {
 	}
 	for id, offset := range map[string]float64{"first": 300, "second": 340, "opposing": 390} {
 		at := now + offset
-		in.Forecasts[id] = map[Key]Estimate{{"cx", "lansdowne"}: {at, at - 5, at + 5, 10}}
+		in.Forecasts[id] = map[Key]Estimate{{Code: "cx", Event: "lansdowne"}: {at, at - 5, at + 5, 10}}
 	}
 	w, held := GateForecast(in)
 	a := w["lansdowne"]
@@ -32,18 +32,18 @@ func TestGateCyclesSeparateFollowingAndJoinOpposing(t *testing.T) {
 
 func TestGateObservedPassageAndTrigger(t *testing.T) {
 	const now = 1800000000
-	st := map[Key]float64{{"SIDNY", "D"}: now - 60, {"SMONT", "D"}: now + 20, {"SMONT", "A"}: now}
+	st := map[Key]float64{{Code: "SIDNY", Event: "D"}: now - 60, {Code: "SMONT", Event: "D"}: now + 20, {Code: "SMONT", Event: "A"}: now}
 	got, ok := VisiblePassage("N", "sandymount", st)
 	want := float64(now-60) + 60*((CX["sandymount"]-ST["SIDNY"])/(ST["SMONT"]-ST["SIDNY"]))
 	if !ok || math.Abs(got-want) > 1e-6 {
 		t.Fatalf("got %v/%v want %v", got, ok, want)
 	}
-	delete(st, Key{"SIDNY", "D"})
+	delete(st, Key{Code: "SIDNY", Event: "D"})
 	if _, ok := VisiblePassage("N", "sandymount", st); ok {
 		t.Fatal("unbracketed stamp cannot establish passage")
 	}
-	st[Key{"SIDNY", "A"}] = now - 70
-	delete(st, Key{"SMONT", "A"})
+	st[Key{Code: "SIDNY", Event: "A"}] = now - 70
+	delete(st, Key{Code: "SMONT", Event: "A"})
 	got, ok = VisiblePassage("N", "sandymount", st)
 	want = float64(now+20-30) - (1-(CX["sandymount"]-ST["SIDNY"])/(ST["SMONT"]-ST["SIDNY"]))*90
 	if !ok || math.Abs(got-want) > 1e-6 {
@@ -53,10 +53,10 @@ func TestGateObservedPassageAndTrigger(t *testing.T) {
 	in := GateInput{
 		Issue: now, Theta: .6, Directions: map[string]string{"E1": "S", "E2": "S"},
 		Forecasts: map[string]map[Key]Estimate{
-			"E1": {{"cx", "lansdowne"}: {now + 30, now + 25, now + 35, 10}},
-			"E2": {{"cx", "lansdowne"}: {now + 60, now + 55, now + 65, 10}},
+			"E1": {{Code: "cx", Event: "lansdowne"}: {now + 30, now + 25, now + 35, 10}},
+			"E2": {{Code: "cx", Event: "lansdowne"}: {now + 60, now + 55, now + 65, 10}},
 		},
-		Stamps: map[string]map[Key]float64{"E2": {{"GCDK", "A"}: now - 10}},
+		Stamps: map[string]map[Key]float64{"E2": {{Code: "GCDK", Event: "A"}: now - 10}},
 	}
 	w, h := GateForecast(in)
 	if len(w["lansdowne"]) != 1 || !w["lansdowne"][0].Unsupported || len(h["lansdowne"]) != 0 {
@@ -67,12 +67,12 @@ func TestGateObservedPassageAndTrigger(t *testing.T) {
 func TestGateObservedTriggerPull(t *testing.T) {
 	const now = 1800000000
 	in := GateInput{Issue: now, Theta: .6, Directions: map[string]string{"X": "N"}, Forecasts: map[string]map[Key]Estimate{"X": {
-		{"cx", "merrion"}:    {now - 200, now - 205, now - 195, 5},
-		{"cx", "sydney"}:     {now - 100, now - 105, now - 95, 5},
-		{"cx", "sandymount"}: {now + 98, now + 93, now + 103, 5},
-		{"cx", "serpentine"}: {now + 80, now + 75, now + 85, 5},
-		{"cx", "lansdowne"}:  {now + 130, now + 125, now + 135, 5},
-	}}, Stamps: map[string]map[Key]float64{"X": {{"SIDNY", "D"}: now - 20}}}
+		{Code: "cx", Event: "merrion"}:    {now - 200, now - 205, now - 195, 5},
+		{Code: "cx", Event: "sydney"}:     {now - 100, now - 105, now - 95, 5},
+		{Code: "cx", Event: "sandymount"}: {now + 98, now + 93, now + 103, 5},
+		{Code: "cx", Event: "serpentine"}: {now + 80, now + 75, now + 85, 5},
+		{Code: "cx", Event: "lansdowne"}:  {now + 130, now + 125, now + 135, 5},
+	}}, Stamps: map[string]map[Key]float64{"X": {{Code: "SIDNY", Event: "D"}: now - 20}}}
 	w, h := GateForecast(in)
 	actual := h["sandymount"]["X"]
 	if math.Abs(actual-(float64(now+80)-gateTravel("sandymount", "serpentine"))) > 1e-6 {
@@ -81,7 +81,7 @@ func TestGateObservedTriggerPull(t *testing.T) {
 	if _, changed := h["serpentine"]["X"]; changed || w["serpentine"][0].Start != now+5 {
 		t.Fatalf("pulled the anchor: %v / %v", w, h)
 	}
-	in.Forecasts["X"][Key{"cx", "serpentine"}] = Estimate{now - 50, now - 55, now - 45, 5}
+	in.Forecasts["X"][Key{Code: "cx", Event: "serpentine"}] = Estimate{now - 50, now - 55, now - 45, 5}
 	w, h = GateForecast(in)
 	if w["sandymount"][0].End <= now {
 		t.Fatalf("stale trigger removed upcoming train: %v, %v", w, h)
@@ -103,7 +103,7 @@ func TestGateMaintainsRouteAndOneOrTwoSupportedTrains(t *testing.T) {
 				in.Forecasts[id] = map[Key]Estimate{}
 				for i, cx := range gateRoute(dn) {
 					a := now + x + off[i] + r.Float64()*16 - 8
-					in.Forecasts[id][Key{"cx", cx}] = Estimate{a, a - 5, a + 5, 5}
+					in.Forecasts[id][Key{Code: "cx", Event: cx}] = Estimate{a, a - 5, a + 5, 5}
 				}
 			}
 		}
@@ -112,7 +112,7 @@ func TestGateMaintainsRouteAndOneOrTwoSupportedTrains(t *testing.T) {
 			if v, ok := h[cx][id]; ok {
 				return v
 			}
-			return in.Forecasts[id][Key{"cx", cx}][0]
+			return in.Forecasts[id][Key{Code: "cx", Event: cx}][0]
 		}
 		for id, dn := range in.Directions {
 			route := gateRoute(dn)
@@ -154,17 +154,17 @@ func TestGateObservedClosingDoesNotFollowPassageForecast(t *testing.T) {
 	closing := float64(now-15) + crossingGateParams("serpentine", nil).triggerN
 	for _, d := range []float64{0, -25, -60, 30, 200} {
 		in := GateInput{Issue: now, Theta: .6, Directions: map[string]string{"X": "N"}, Forecasts: map[string]map[Key]Estimate{"X": {}},
-			Stamps: map[string]map[Key]float64{"X": {{"SIDNY", "D"}: now - 15}}}
+			Stamps: map[string]map[Key]float64{"X": {{Code: "SIDNY", Event: "D"}: now - 15}}}
 		for cx, off := range map[string]float64{"merrion": -150, "sydney": -90, "sandymount": 0, "serpentine": 60, "lansdowne": 120} {
 			a := now + off + d
-			in.Forecasts["X"][Key{"cx", cx}] = Estimate{a, a - 5, a + 5, 5}
+			in.Forecasts["X"][Key{Code: "cx", Event: cx}] = Estimate{a, a - 5, a + 5, 5}
 		}
 		w, h := GateForecast(in)
 		eta := func(cx string) float64 {
 			if v, ok := h[cx]["X"]; ok {
 				return v
 			}
-			return in.Forecasts["X"][Key{"cx", cx}][0]
+			return in.Forecasts["X"][Key{Code: "cx", Event: cx}][0]
 		}
 		ws := w["serpentine"]
 		if len(ws) != 1 || ws[0].Unsupported || ws[0].Start != closing {
@@ -185,10 +185,10 @@ func TestGateObservedTriggerPushCarriedDownstream(t *testing.T) {
 	const now = 1800000000
 	off := map[string]float64{"lansdowne": 40, "serpentine": 20, "sandymount": 140, "sydney": 230, "merrion": 320}
 	in := GateInput{Issue: now, Theta: .6, Directions: map[string]string{"X": "S"}, Forecasts: map[string]map[Key]Estimate{"X": {}},
-		Stamps: map[string]map[Key]float64{"X": {{"GCDK", "A"}: now - 40, {"GCDK", "D"}: now - 10}}}
+		Stamps: map[string]map[Key]float64{"X": {{Code: "GCDK", Event: "A"}: now - 40, {Code: "GCDK", Event: "D"}: now - 10}}}
 	for cx, o := range off {
 		a := now + o
-		in.Forecasts["X"][Key{"cx", cx}] = Estimate{a, a - 5, a + 5, 5}
+		in.Forecasts["X"][Key{Code: "cx", Event: cx}] = Estimate{a, a - 5, a + 5, 5}
 	}
 	w, h := GateForecast(in)
 	eta := func(cx string) float64 {
@@ -323,7 +323,7 @@ func gateStressScenario(r *rand.Rand, spacing string, chaos, conflict bool) gate
 			}
 			c.in.Forecasts[id], c.in.Stamps[id], c.passage[id] = map[Key]Estimate{}, map[Key]float64{}, map[string]float64{}
 			for cx, p := range ps {
-				c.in.Forecasts[id][Key{"cx", cx}] = Estimate{now + p, now + p - 10, now + p + 10, 5}
+				c.in.Forecasts[id][Key{Code: "cx", Event: cx}] = Estimate{now + p, now + p - 10, now + p + 10, 5}
 				c.passage[id][cx] = now + p
 			}
 			if prefix == "A" {
@@ -590,10 +590,10 @@ func TestGateObservedTriggerFollowerKeepsSpacing(t *testing.T) {
 	const now = 1800000000
 	in := GateInput{Issue: now, Theta: .6, Directions: map[string]string{"X": "S", "Y": "S"},
 		Forecasts: map[string]map[Key]Estimate{
-			"X": {{"cx", "serpentine"}: {now + 20, now + 15, now + 25, 5}},
-			"Y": {{"cx", "serpentine"}: {now + 90, now + 85, now + 95, 5}},
+			"X": {{Code: "cx", Event: "serpentine"}: {now + 20, now + 15, now + 25, 5}},
+			"Y": {{Code: "cx", Event: "serpentine"}: {now + 90, now + 85, now + 95, 5}},
 		},
-		Stamps: map[string]map[Key]float64{"X": {{"GCDK", "D"}: now - 10}, "Y": {{"GCDK", "D"}: now - 5}}}
+		Stamps: map[string]map[Key]float64{"X": {{Code: "GCDK", Event: "D"}: now - 10}, "Y": {{Code: "GCDK", Event: "D"}: now - 5}}}
 	w, h := GateForecast(in)
 	x, y := h["serpentine"]["X"], h["serpentine"]["Y"]
 	off := crossingGateParams("serpentine", nil).triggerS

@@ -116,7 +116,7 @@ func (f positionLossFixture) day(t *testing.T, trains []Train) *Day {
 // disappearing.
 func TestFeedWidePositionLossForecastsFromBoardExpectedTime(t *testing.T) {
 	f := newPositionLossFixture(t)
-	lansdowne := Key{"cx", "lansdowne"}
+	lansdowne := Key{Code: "cx", Event: "lansdowne"}
 	if q, ok := f.day(t, f.poll([]Board{f.currentRow()}, true, false)).IssueForecast(f.n)[positionLossTarget][lansdowne]; ok {
 		t.Fatalf("a lone train without any position must stay withheld while others are placed, got %v", q)
 	}
@@ -196,7 +196,7 @@ func TestPositionLossKeepsTrainJustDroppedFromItsEntryBoard(t *testing.T) {
 		ExpectedArrival: int64(f.n - 120), ExpectedDeparture: int64(f.n - 60)}
 	taraNow := Board{Station: "TARA", Seen: int64(f.n), SourceTime: boardClock(f.n - 10),
 		ExpectedArrival: int64(f.n - 30), ExpectedDeparture: int64(f.n)}
-	lansdowne := Key{"cx", "lansdowne"}
+	lansdowne := Key{Code: "cx", Event: "lansdowne"}
 	forecast := func(rows []Board) Estimate {
 		t.Helper()
 		d := f.day(t, f.poll(rows, false, false))

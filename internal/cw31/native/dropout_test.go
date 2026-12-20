@@ -9,7 +9,7 @@ func dropoutFixture(t *testing.T) (dropoutState, Train, Train, int64) {
 	b := Train{ID: "E902|service", Code: "E902", Direction: "N", Kind: "DART", CurrentStatus: "R"}
 	d := dropoutState{}
 	out := Result{Windows: map[string][]Window{"serpentine": {{Start: n + 60, End: n + 420, Members: []Member{{ID: a.ID, ETA: n + 390}}}}}}
-	d.observe(n, 0, []Train{a, b}, out, map[string]map[Key]float64{a.ID: {{"PERSE", "D"}: float64(n - 30)}})
+	d.observe(n, 0, []Train{a, b}, out, map[string]map[Key]float64{a.ID: {{Code: "PERSE", Event: "D"}: float64(n - 30)}})
 	if len(d.tracks) != 1 {
 		t.Fatal("fixture did not admit exactly one train")
 	}
@@ -60,8 +60,8 @@ func TestDropoutDoesNotRestoreCancellationReplacementOrOutage(t *testing.T) {
 func TestDropoutCacheNeedsPhysicalProgressNotSchedules(t *testing.T) {
 	for name, move := range map[string]map[Key]float64{
 		"no observed move":        nil,
-		"stale move":              {{"PERSE", "D"}: 9800},
-		"already beyond crossing": {{"SMONT", "A"}: 9990},
+		"stale move":              {{Code: "PERSE", Event: "D"}: 9800},
+		"already beyond crossing": {{Code: "SMONT", Event: "A"}: 9990},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d, a, _, n := dropoutFixture(t)
@@ -125,7 +125,7 @@ func TestDropoutFiveMinuteGuardrails(t *testing.T) {
 
 func TestDropoutRemembersAlreadySupportedFutureCrossing(t *testing.T) {
 	d, a, b, n := dropoutFixture(t)
-	input := map[string]map[Key]float64{a.ID: {{"PERSE", "D"}: float64(n - 30)}}
+	input := map[string]map[Key]float64{a.ID: {{Code: "PERSE", Event: "D"}: float64(n - 30)}}
 	d.observe(n, 0, []Train{a, b}, Result{Windows: map[string][]Window{
 		"serpentine": {{Start: n + 605, End: n + 777, Members: []Member{{ID: a.ID, ETA: n + 750}}}},
 		"sandymount": {{Start: n + 761, End: n + 938, Members: []Member{{ID: a.ID, ETA: n + 915}}}},

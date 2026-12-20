@@ -28,8 +28,8 @@ func TestSerializeHeldFollowerWithItsPublishedETA(t *testing.T) {
 	n := float64(epoch)
 	byID := map[string]Train{"local-a": {ID: "local-a", Direction: "N"}, "local-b": {ID: "local-b", Direction: "N"}}
 	cross := map[string]map[Key]Estimate{
-		"local-a": {{"cx", "lansdowne"}: {n + 140, n + 135, n + 145}},
-		"local-b": {{"cx", "lansdowne"}: {n + 180, n + 175, n + 185}},
+		"local-a": {{Code: "cx", Event: "lansdowne"}: {n + 140, n + 135, n + 145}},
+		"local-b": {{Code: "cx", Event: "lansdowne"}: {n + 180, n + 175, n + 185}},
 	}
 	raw := map[string][]GateWindow{"lansdowne": {
 		{Start: n, End: n + 165, IDs: []string{"local-a"}},

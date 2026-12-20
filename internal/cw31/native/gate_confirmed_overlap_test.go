@@ -42,12 +42,12 @@ func TestObservedOpposingAmberIsSourcedFromAvailableMovement(t *testing.T) {
 	input := GateInput{
 		Issue: 245, Directions: map[string]string{"a": "S", "b": "N"},
 		Forecasts: map[string]map[Key]Estimate{
-			"a": {{"cx", "serpentine"}: {224, 204, 244}},
-			"b": {{"cx", "serpentine"}: {324, 304, 344}},
+			"a": {{Code: "cx", Event: "serpentine"}: {224, 204, 244}},
+			"b": {{Code: "cx", Event: "serpentine"}: {324, 304, 344}},
 		},
 		Stamps: map[string]map[Key]float64{
-			"a": {{"GCDK", "D"}: 82},
-			"b": {{"SIDNY", "D"}: 217},
+			"a": {{Code: "GCDK", Event: "D"}: 82},
+			"b": {{Code: "SIDNY", Event: "D"}: 217},
 		},
 		Theta: .6,
 	}

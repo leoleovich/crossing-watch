@@ -2,11 +2,11 @@
 // seed embedded in the native Crossing Watch forecaster. It never uses the
 // network. Input: service-date directories, a tar or tar.gz, or tar on stdin.
 //
-//	go run ./cmd/cw31-pack-history API-RAW 2026-12-13 internal/cw31/native/history.json.gz
+//	go run ./cmd/cw31-pack-history API-RAW 2026-12-13 internal/cw31/history/history.json.gz
 //
 // For an existing tar.xz archive, decompress it before feeding the command:
 //
-//	xz -dc -- API-RAW.tar.xz | go run ./cmd/cw31-pack-history - 2026-12-13 internal/cw31/native/history.json.gz
+//	xz -dc -- API-RAW.tar.xz | go run ./cmd/cw31-pack-history - 2026-12-13 internal/cw31/history/history.json.gz
 package main
 
 import (

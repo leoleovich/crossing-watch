@@ -1,6 +1,6 @@
 # Crossing Watch: barrier forecast design and acceptance criteria
 
-**Current design:** v1.0.25. This is the single design reference for Lansdowne Road, Serpentine Avenue, Sandymount Avenue, Sydney Parade Avenue and Merrion Gates. The requirements apply to future changes too; the section below distinguishes what is deployed from what still needs work. Crossing Watch estimates road delays; it neither observes nor controls barriers or signals.
+**Current design:** v1.0.26. This is the single design reference for Lansdowne Road, Serpentine Avenue, Sandymount Avenue, Sydney Parade Avenue and Merrion Gates. The requirements apply to future changes too; the section below distinguishes what is deployed from what still needs work. Crossing Watch estimates road delays; it neither observes nor controls barriers or signals.
 
 The forecast engine drops a window if its serialized end is at or before the issue second. An expired window must not invalidate other forecasts in the same update. This does not change train timing or gate-cycle rules.
 
@@ -86,6 +86,9 @@ Use the [README geometry](../README.md#track-positions) for current along-track 
 **Current implementation:** `internal/cw31/native` estimates train timings and fits gate cycles in-process in Go; `internal/app/cw31.go` validates and serves the results. Unavailable spans use `gateForecastUnavailable` with `candidateTrains`, not a closure train count. `internal/web/index.html` draws the model's validated cycles. The default cw3.1 model uses public rail movements and a bundled movement-history seed; no private observations or app captures are embedded.
 
 ### Code layout
+
+- `internal/cw31/history` loads the bundled public movement history and frozen parameters; it has no dependency on live polling or predictions.
+- `internal/cw31/trajectory` predicts station events and train passages from comparable trips. It depends on corridor geometry, not feed state or the gate solver. The native engine supplies issue-time constraints and owns barrier policy.
 
 - `internal/corridor` owns station and crossing geometry and route order. `internal/cw31/native/crossing_profiles.go` is the one place for crossing-specific model parameters: baseline gate timing, headway, and optional per-direction approach and rear-clearance markers.
 - Every crossing uses the same forecast pipeline. The service-day code collects issue-time evidence and forecasts train passages; the gate code prepares train inputs and fits the cycles; the closing-start code evaluates the profile for each member of an already supported cycle. A profile without an extra marker keeps its baseline estimate. This step does not decide which trains share a closure.

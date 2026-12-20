@@ -1,6 +1,8 @@
 package native
 
 import (
+	"crossingwatch/internal/corridor"
+	"crossingwatch/internal/cw31/history"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -57,8 +59,8 @@ func (s *stationReplayScore) summarize() stationReplayMetrics {
 // Adjacent copies of the same movement may appear as both a public call
 // and a timing point. Keep the public call; don't guess which is which
 // when the actual stamps disagree.
-func replayStationRoute(raw []HistoricalStop) []HistoricalStop {
-	stops := make([]HistoricalStop, 0, len(raw))
+func replayStationRoute(raw []history.HistoricalStop) []history.HistoricalStop {
+	stops := make([]history.HistoricalStop, 0, len(raw))
 	seen := map[string]bool{}
 	for _, s := range raw {
 		if seen[s.Code] {
@@ -77,7 +79,7 @@ func replayStationRoute(raw []HistoricalStop) []HistoricalStop {
 	return stops
 }
 
-func replayPublicCall(s HistoricalStop) bool {
+func replayPublicCall(s history.HistoricalStop) bool {
 	return s.ScheduledA != s.ScheduledD
 }
 
@@ -134,15 +136,15 @@ func TestStationDropoutReplay(t *testing.T) {
 			// each crossing. Deduplicate events shared by more than one crossing.
 			gateKeys := map[Key]bool{}
 			for _, cx := range CrossingOrder {
-				approach, exit, ok := bracket(r.Direction, CX[cx], route)
+				approach, exit, ok := corridor.Bracket(r.Direction, CX[cx], route)
 				if !ok {
 					continue
 				}
 				if k, ok := gateTrigger(cx, r.Direction); ok {
 					gateKeys[k] = true
 				}
-				gateKeys[Key{approach, "D"}] = true
-				gateKeys[Key{exit, "A"}] = true
+				gateKeys[Key{Code: approach, Event: "D"}] = true
+				gateKeys[Key{Code: exit, Event: "A"}] = true
 			}
 			type event struct {
 				key Key
@@ -160,7 +162,7 @@ func TestStationDropoutReplay(t *testing.T) {
 				if s.ScheduledD == 0 {
 					dep = 0
 				}
-				events = append(events, event{Key{s.Code, "A"}, a}, event{Key{s.Code, "D"}, dep})
+				events = append(events, event{Key{Code: s.Code, Event: "A"}, a}, event{Key{Code: s.Code, Event: "D"}, dep})
 			}
 
 			for i, src := range events {
@@ -178,7 +180,7 @@ func TestStationDropoutReplay(t *testing.T) {
 				}
 				anchor := src.at
 				// Later timestamps are scoring labels only, not model input.
-				results := d.forecaster.PredictTrain(id, anchor, Anchor{src.key.Code, src.key.Event, anchor}, route, r.Direction, "DART", schedule, targets, nil, nil, nil)
+				results := d.forecaster.PredictTrain(id, anchor, Anchor{Code: src.key.Code, Event: src.key.Event, Time: anchor}, route, r.Direction, "DART", schedule, targets, nil, nil, nil)
 				for _, dst := range events[i+1:] {
 					if !gateKeys[dst.key] {
 						continue

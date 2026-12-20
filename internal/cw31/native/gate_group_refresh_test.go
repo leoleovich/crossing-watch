@@ -40,7 +40,7 @@ func TestGroupingRefreshRequiresCurrentOverlap(t *testing.T) {
 
 func TestGroupingRefreshRechecksEvidenceAndGap(t *testing.T) {
 	const cx = "lansdowne"
-	k := Key{"cx", cx}
+	k := Key{Code: "cx", Event: cx}
 	trigger, _ := gateTrigger(cx, "S")
 	makeInput := func() GateInput {
 		return GateInput{Issue: 1000, Directions: map[string]string{"a": "S", "b": "N", "c": "S"},

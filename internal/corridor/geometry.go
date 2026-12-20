@@ -3,6 +3,7 @@ package corridor
 
 import (
 	"maps"
+	"math"
 	"slices"
 )
 
@@ -36,3 +37,58 @@ func Crossings() []Crossing { return slices.Clone(crossings) }
 
 // Stations returns a copy of the distances, in kilometres from the corridor reference point.
 func Stations() map[string]float64 { return maps.Clone(stations) }
+
+// Bracket finds the nearest available station on each side, returned in travel order.
+func Bracket(direction string, km float64, codes []string) (string, string, bool) {
+	lo, hi := "", ""
+	var atLo, atHi float64
+	for _, c := range codes {
+		x, ok := stations[c]
+		if !ok {
+			continue
+		}
+		if x == km {
+			return "", "", false // the interpolation requires strictly bracketing the crossing
+		}
+		if x < km && (lo == "" || x > atLo) {
+			lo, atLo = c, x
+		} else if x > km && (hi == "" || x < atHi) {
+			hi, atHi = c, x
+		}
+	}
+	if direction == "N" {
+		lo, hi = hi, lo
+	}
+	return lo, hi, lo != "" && hi != ""
+}
+
+var crossingDistances = func() map[string]float64 {
+	m := make(map[string]float64, len(crossings))
+	for _, c := range crossings {
+		m[c.ID] = c.Km
+	}
+	return m
+}()
+
+// CrossingDistances returns crossing positions keyed by ID.
+func CrossingDistances() map[string]float64 { return maps.Clone(crossingDistances) }
+
+// TravelOrder returns monitored crossing IDs in the train's travel direction.
+func TravelOrder(direction string) []string {
+	if direction != "N" && direction != "S" {
+		return nil
+	}
+	ids := make([]string, 0, len(crossings))
+	for _, c := range crossings {
+		ids = append(ids, c.ID)
+	}
+	if direction == "N" {
+		slices.Reverse(ids)
+	}
+	return ids
+}
+
+// MinimumTravelSeconds is a modeling bound at a maximum speed of 25 m/s.
+func MinimumTravelSeconds(a, b string) float64 {
+	return math.Abs(crossingDistances[a]-crossingDistances[b]) * 1000 / 25.0
+}

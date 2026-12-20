@@ -1,6 +1,7 @@
 package native
 
 import (
+	"crossingwatch/internal/cw31/trajectory"
 	"fmt"
 	"math"
 	"testing"
@@ -23,28 +24,28 @@ func TestNearbyDepartureFloorDoesNotMoveTheNextCrossing(t *testing.T) {
 				a := epoch + float64(i*55)
 				ev := map[Key]float64{}
 				for j, s := range tt.route {
-					ev[Key{s, "A"}] = a + tt.deltas[j] - 20
-					ev[Key{s, "D"}] = a + tt.deltas[j]
+					ev[Key{Code: s, Event: "A"}] = a + tt.deltas[j] - 20
+					ev[Key{Code: s, Event: "D"}] = a + tt.deltas[j]
 				}
-				analogs = append(analogs, NewTrip(fmt.Sprintf("E%03d|synthetic", i), tt.direction, "DART", tt.route, ev, nil))
+				analogs = append(analogs, trajectory.NewTrip(fmt.Sprintf("E%03d|synthetic", i), tt.direction, "DART", tt.route, ev, nil))
 			}
-			f := NewForecaster(analogs)
-			anchor := Anchor{tt.route[0], "D", epoch}
+			f := trajectory.NewForecaster(analogs)
+			anchor := Anchor{Code: tt.route[0], Event: "D", Time: epoch}
 			schedule := map[string][2]float64{tt.departure: {epoch + 100, epoch + 300}}
 			ref := f.PredictTrain("E999|target", epoch, anchor, tt.route, tt.direction, "DART", schedule, defaultTargets, nil, nil, nil)
 			run := func() map[Key]Estimate {
-				return f.predictWithNearbyDeparture("E999|target", epoch, anchor, tt.route, tt.direction, "DART", schedule, defaultTargets, nil, nil, nil)
+				return withNearbyDeparture(f)("E999|target", epoch, anchor, tt.route, tt.direction, "DART", schedule, defaultTargets, nil, nil, nil)
 			}
 			got := run()
-			target := Key{"cx", tt.crossing}
-			next := Key{"cx", "sydney"}
+			target := Key{Code: "cx", Event: tt.crossing}
+			next := Key{Code: "cx", Event: "sydney"}
 			if got[target][0] <= ref[target][0] || got[target][0] < epoch+300-f.P["floor"] {
 				t.Fatalf("crossing ignored nearby departure floor: without %v with %v", ref[target], got[target])
 			}
 			if got[next] != ref[next] {
 				t.Fatalf("shifted the next crossing: before %v after %v", ref[next], got[next])
 			}
-			if _, ok := got[Key{tt.departure, "D"}]; ok {
+			if _, ok := got[Key{Code: tt.departure, Event: "D"}]; ok {
 				t.Fatal("leaked internal departure estimate")
 			}
 			schedule[tt.departure] = [2]float64{epoch + 100, epoch + 900}
@@ -52,8 +53,8 @@ func TestNearbyDepartureFloorDoesNotMoveTheNextCrossing(t *testing.T) {
 			if limited[next] != ref[next] || math.Abs(limited[target][0]+gateTravel(tt.crossing, "sydney")-ref[next][0]) > 1e-6 {
 				t.Fatalf("did not preserve next crossing and legal run time: %v", limited)
 			}
-			observed := Anchor{tt.departure, "D", epoch + 120}
-			seen := f.predictWithNearbyDeparture("E999|target", epoch+160, observed, tt.route, tt.direction, "DART", schedule, defaultTargets, nil, nil, nil)
+			observed := Anchor{Code: tt.departure, Event: "D", Time: epoch + 120}
+			seen := withNearbyDeparture(f)("E999|target", epoch+160, observed, tt.route, tt.direction, "DART", schedule, defaultTargets, nil, nil, nil)
 			seenRef := f.PredictTrain("E999|target", epoch+160, observed, tt.route, tt.direction, "DART", schedule, defaultTargets, nil, nil, nil)
 			if seen[target][0] == 0 || seen[target] != seenRef[target] {
 				t.Fatalf("schedule pushed back a recorded early departure: %v vs %v", seen[target], seenRef[target])

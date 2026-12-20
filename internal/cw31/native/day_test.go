@@ -34,14 +34,14 @@ func TestDayIngestBoardStateAndTrackCircuits(t *testing.T) {
 	if got := d.Routes["E000"]; len(got.Seq) != 2 || got.Seq[0] != "GCDK" || got.Schedule["GCDK"][0] != 705 {
 		t.Fatalf("route ordering, deduplication or final schedule: %+v", got)
 	}
-	if len(d.State.Stamps[id][Key{"GCDK", "D"}]) != 0 {
+	if len(d.State.Stamps[id][Key{Code: "GCDK", Event: "D"}]) != 0 {
 		t.Fatal("future movement stamp learned before it was available")
 	}
 	if got := d.State.Schedule[id]["GCDK"]; got != [2]float64{700, 700} {
 		t.Fatalf("missing schedule phase must use the other phase: %v", got)
 	}
 	d.RebuildSameDay()
-	if a, ok := d.anchor(id, 800); !ok || a != (Anchor{"GCDK", "A", 710}) {
+	if a, ok := d.anchor(id, 800); !ok || a != (Anchor{Code: "GCDK", Event: "A", Time: 710}) {
 		t.Fatalf("real track circuit should supersede board at same location: %v %v", a, ok)
 	}
 
@@ -59,10 +59,10 @@ func TestDayIngestBoardStateAndTrackCircuits(t *testing.T) {
 	}
 	d.RebuildSameDay()
 	constraint := d.same.bound[id]
-	if len(constraint) != 1 || constraint[0] != (evidenceBound{1030, Key{"GCDK", "D"}, 1007}) {
+	if len(constraint) != 1 || constraint[0] != (evidenceBound{1030, Key{Code: "GCDK", Event: "D"}, 1007}) {
 		t.Fatalf("expected late transition to be only a bound, got %+v", constraint)
 	}
-	if len(d.State.Stamps[id][Key{"GCDK", "D"}]) != 0 {
+	if len(d.State.Stamps[id][Key{Code: "GCDK", Event: "D"}]) != 0 {
 		t.Fatal("board observation became a real track circuit")
 	}
 	if a, _ := d.anchor(id, 1030); a.Event != "A" {
@@ -75,7 +75,7 @@ func TestDayIngestBoardStateAndTrackCircuits(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.RebuildSameDay()
-	if a, ok := d.anchor(id, 1050); !ok || a != (Anchor{"GCDK", "D", 1023}) || d.State.Meta[id].Direction != "S" {
+	if a, ok := d.anchor(id, 1050); !ok || a != (Anchor{Code: "GCDK", Event: "D", Time: 1023}) || d.State.Meta[id].Direction != "S" {
 		t.Fatalf("revision and sticky metadata: anchor=%v direction=%q", a, d.State.Meta[id].Direction)
 	}
 	if err := d.Ingest(1050, []Train{row}, nil, 0); err == nil {
@@ -143,7 +143,7 @@ func TestDayIngestConvertsOffsetButNotBoardSourceClock(t *testing.T) {
 	if got := d.State.Current[id].LastDetail; got != epoch+offset-10 {
 		t.Fatalf("offset not applied to movement fetch issue: %v", got)
 	}
-	if got := d.State.Stamps[id][Key{"LDWNE", "A"}][0]; got != (Stamp{At: epoch + offset, Time: epoch + offset - 20}) {
+	if got := d.State.Stamps[id][Key{Code: "LDWNE", Event: "A"}][0]; got != (Stamp{At: epoch + offset, Time: epoch + offset - 20}) {
 		t.Fatalf("offset not applied to movement event: %+v", got)
 	}
 	if got := d.State.Boards[0].Rows[id].Latest; got != epoch+offset-3 {

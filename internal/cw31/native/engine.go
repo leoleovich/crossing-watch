@@ -2,9 +2,9 @@ package native
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"time"
+
+	"crossingwatch/internal/cw31/history"
 )
 
 type Member struct {
@@ -26,7 +26,7 @@ type Result struct {
 }
 
 type Engine struct {
-	history       *History
+	history       *history.History
 	params        map[string]map[string]float64
 	theta         float64
 	date          string
@@ -38,19 +38,13 @@ type Engine struct {
 }
 
 func NewEngine() (*Engine, error) {
-	h, err := loadHistory()
+	h, err := history.Load()
 	if err != nil {
 		return nil, err
 	}
-	var pars struct {
-		GateParams map[string]map[string]float64 `json:"gate_params"`
-		Theta      float64                       `json:"theta"`
-	}
-	if err := json.Unmarshal(embeddedParams, &pars); err != nil {
-		return nil, fmt.Errorf("forecast parameters: %w", err)
-	}
-	if pars.Theta <= 0 || pars.Theta >= 1 || len(pars.GateParams) == 0 {
-		return nil, fmt.Errorf("invalid forecast parameters")
+	pars, err := history.LoadParameters()
+	if err != nil {
+		return nil, err
 	}
 	return &Engine{history: h, params: pars.GateParams, theta: pars.Theta}, nil
 }
@@ -131,7 +125,7 @@ func (e *Engine) Predict(ctx context.Context, req Request) (Result, error) {
 	for id, choices := range carries {
 		allowed[id] = map[string]bool{}
 		for cx, cap := range choices {
-			if q, ok := cross[id][Key{"cx", cx}]; ok && q[0] >= n-25 && q[0] <= float64(cap+int64(req.UTCOffset))+45 {
+			if q, ok := cross[id][Key{Code: "cx", Event: cx}]; ok && q[0] >= n-25 && q[0] <= float64(cap+int64(req.UTCOffset))+45 {
 				allowed[id][cx] = true
 			}
 		}

@@ -1,6 +1,7 @@
 package native
 
 import (
+	"crossingwatch/internal/cw31/trajectory"
 	"math"
 	"sort"
 	"strings"
@@ -89,7 +90,7 @@ func (d *Day) RebuildSameDay() {
 			if kind == "Arrived" {
 				ev = "A"
 			}
-			key := Key{code, ev}
+			key := Key{Code: code, Event: ev}
 			seq := d.seqOf(id)
 			pos := eventPosition(seq, key)
 			if code == "" || (kind != "Arrived" && kind != "Departed") || pos < 0 {
@@ -140,7 +141,7 @@ func (d *Day) RebuildSameDay() {
 			}
 			fin[key], known[key] = stamps[len(stamps)-1].Time, stamps[0].At
 		}
-		tr := NewTrip(id, dn, trainKind(serviceCode(id)), d.seqOf(id), fin, known)
+		tr := trajectory.NewTrip(id, dn, trainKind(serviceCode(id)), d.seqOf(id), fin, known)
 		for key, at := range fin {
 			ix := tripAnchorIndex{dn, key}
 			sd.index[ix] = append(sd.index[ix], nearTrip{at, tr})
@@ -165,7 +166,7 @@ func (d *Day) anchor(id string, av float64) (Anchor, bool) {
 		}
 		for i := len(stamps) - 1; i >= 0; i-- {
 			if stamps[i].At <= av {
-				best, out = pos, Anchor{key.Code, key.Event, stamps[i].Time}
+				best, out = pos, Anchor{Code: key.Code, Event: key.Event, Time: stamps[i].Time}
 				break
 			}
 		}

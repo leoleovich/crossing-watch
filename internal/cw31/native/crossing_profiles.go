@@ -35,20 +35,20 @@ var standardGateParams = baseGateParams(145, 25, 0, 0)
 
 var crossingProfiles = map[string]crossingProfile{
 	"lansdowne": {gate: baseGateParams(143.1, 22.8, 0, 5.5), headway: [2]float64{162, 174}, direction: map[string]directionProfile{
-		"S": {trigger: Key{"GCDK", "A"}, rear: rearClearance{marker: Key{"LDWNE", "A"}, clearance: 45, excludedServicePrefix: "E"}},
+		"S": {trigger: Key{Code: "GCDK", Event: "A"}, rear: rearClearance{marker: Key{Code: "LDWNE", Event: "A"}, clearance: 45, excludedServicePrefix: "E"}},
 	}},
 	"serpentine": {gate: baseGateParams(142.6, 20.1, 25, 18.2), headway: [2]float64{188, 183}, direction: map[string]directionProfile{
-		"N": {trigger: Key{"SIDNY", "D"}},
-		"S": {trigger: Key{"GCDK", "D"}},
+		"N": {trigger: Key{Code: "SIDNY", Event: "D"}},
+		"S": {trigger: Key{Code: "GCDK", Event: "D"}},
 	}},
 	"sandymount": {gate: standardGateParams, headway: [2]float64{210, 180}, direction: map[string]directionProfile{
-		"N": {closing: []closingPolicy{{marker: closingMarker{key: Key{"SIDNY", "D"}, offset: -15},
+		"N": {closing: []closingPolicy{{marker: closingMarker{key: Key{Code: "SIDNY", Event: "D"}, offset: -15},
 			lookahead: 600, previousGap: 60, followingGap: 60, maxAdvance: 25, maxDelay: 25, minPassageLead: 60, kindFamily: true, trainKind: "DART"}}},
-		"S": {closing: []closingPolicy{{marker: closingMarker{key: Key{"LDWNE", "A"}, boardStatus: "Departed Grand Canal Dock", boardMaxAge: 45},
+		"S": {closing: []closingPolicy{{marker: closingMarker{key: Key{Code: "LDWNE", Event: "A"}, boardStatus: "Departed Grand Canal Dock", boardMaxAge: 45},
 			lookahead: 180, maxAdvance: 30, futureOnly: true, trainKind: "DART"}}},
 	}},
 	"sydney": {gate: standardGateParams, headway: [2]float64{198, 193}, direction: map[string]directionProfile{
-		"S": {closing: []closingPolicy{{marker: closingMarker{key: Key{"SMONT", "D"}, offset: 10},
+		"S": {closing: []closingPolicy{{marker: closingMarker{key: Key{Code: "SMONT", Event: "D"}, offset: 10},
 			lookahead: 300, previousGap: 60, maxDelay: 90, minPassageLead: 60, earlyPassageBuffer: 10, kindFamily: true, trainKind: "DART"}}},
 	}},
 	"merrion": {gate: standardGateParams, headway: [2]float64{224, 197}},
@@ -64,7 +64,7 @@ func crossingProfileFor(id string) crossingProfile {
 func gateTargetKeys() []Key {
 	keys := make([]Key, 0, len(CrossingOrder)+3)
 	for _, id := range CrossingOrder {
-		keys = append(keys, Key{"cx", id})
+		keys = append(keys, Key{Code: "cx", Event: id})
 	}
 	seen := map[Key]bool{}
 	for _, id := range CrossingOrder {

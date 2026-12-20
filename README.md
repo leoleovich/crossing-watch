@@ -68,7 +68,7 @@ rm -f "$profile"
 To rebuild the embedded seed from a local directory or tar archive of public Irish Rail movement XML, use:
 
 ```sh
-go run ./cmd/cw31-pack-history API-RAW YYYY-MM-DD internal/cw31/native/history.json.gz
+go run ./cmd/cw31-pack-history API-RAW YYYY-MM-DD internal/cw31/history/history.json.gz
 ```
 
 The cutoff date is exclusive. The packer does not fetch data.

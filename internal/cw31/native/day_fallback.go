@@ -69,9 +69,9 @@ func (d *Day) boardExpectedEntry(n float64, id string, seq []string) (Key, float
 		if !found {
 			continue
 		}
-		k, at := Key{c, "A"}, best.ExpectedArrival
+		k, at := Key{Code: c, Event: "A"}, best.ExpectedArrival
 		if at == 0 {
-			k, at = Key{c, "D"}, best.ExpectedDeparture
+			k, at = Key{Code: c, Event: "D"}, best.ExpectedDeparture
 		}
 		t := float64(at + d.boardOffset)
 		s := d.sched(id, c)

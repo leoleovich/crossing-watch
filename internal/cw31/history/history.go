@@ -1,4 +1,5 @@
-package native
+// Package history loads the versioned public train history and model parameters.
+package history
 
 import (
 	"bytes"
@@ -6,7 +7,9 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -88,7 +91,8 @@ func (s *seedStop) UnmarshalJSON(b []byte) error {
 	return decodeTuple(b, &s.code, &s.a, &s.d)
 }
 
-func loadHistory() (*History, error) {
+// Load reads the embedded public movement seed.
+func Load() (*History, error) {
 	z, err := gzip.NewReader(bytes.NewReader(embeddedHistory))
 	if err != nil {
 		return nil, err
@@ -105,7 +109,7 @@ func loadHistory() (*History, error) {
 	if len(raw.Days) < 10 || len(raw.Templates) == 0 {
 		return nil, fmt.Errorf("forecast history is incomplete")
 	}
-	return &History{Dates: orderedKeys(raw.Days), Names: raw.Names, templates: raw.Templates, days: raw.Days}, nil
+	return &History{Dates: slices.Sorted(maps.Keys(raw.Days)), Names: raw.Names, templates: raw.Templates, days: raw.Days}, nil
 }
 
 func (h *History) Day(date string) ([]HistoricalTrain, error) {
@@ -150,4 +154,22 @@ func (h *History) Day(date string) ([]HistoricalTrain, error) {
 		out = append(out, tr)
 	}
 	return out, nil
+}
+
+// Parameters holds the frozen gate model settings bundled with the history.
+type Parameters struct {
+	GateParams map[string]map[string]float64 `json:"gate_params"`
+	Theta      float64                       `json:"theta"`
+}
+
+// LoadParameters decodes and validates a fresh parameter set for an engine.
+func LoadParameters() (Parameters, error) {
+	var p Parameters
+	if err := json.Unmarshal(embeddedParams, &p); err != nil {
+		return Parameters{}, fmt.Errorf("forecast parameters: %w", err)
+	}
+	if p.Theta <= 0 || p.Theta >= 1 || len(p.GateParams) == 0 {
+		return Parameters{}, fmt.Errorf("invalid forecast parameters")
+	}
+	return p, nil
 }

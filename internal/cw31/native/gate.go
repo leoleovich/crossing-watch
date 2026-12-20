@@ -5,7 +5,6 @@ const (
 	gateMinLead    = 60.0
 	gateMaxLead    = 420.0
 	gateMinHeadway = 120.0
-	gateMaxSpeed   = 25.0
 	gateMaxPasses  = 8
 	gateGrowthEps  = 1e-9
 	gateSettleEps  = 1e-6

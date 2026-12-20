@@ -8,7 +8,7 @@ import (
 func TestClosingPolicyChoosesEarliestSupportedMember(t *testing.T) {
 	const cx = "sydney"
 	const a, b, c = "south", "north", "long-distance"
-	arrival := Key{"cx", cx}
+	arrival := Key{Code: "cx", Event: cx}
 	in := GateInput{Issue: 1000, Directions: map[string]string{a: "S", b: "N", c: "S"},
 		Forecasts: map[string]map[Key]Estimate{a: {arrival: {1250}}, b: {arrival: {1280}}, c: {arrival: {1260}}},
 		Stamps:    map[string]map[Key]float64{}}
@@ -26,7 +26,7 @@ func TestClosingPolicyChoosesEarliestSupportedMember(t *testing.T) {
 	} {
 		w := []GateWindow{{Start: 1105, End: 1310, IDs: tc.ids, Unsupported: tc.unavailable}}
 		crossingProfileFor(cx).refineClosingStarts(in, cx, w, trains, 0, nil, func(id string, k Key) Estimate {
-			if id != a || k != (Key{"SMONT", "D"}) {
+			if id != a || k != (Key{Code: "SMONT", Event: "D"}) {
 				t.Fatalf("unexpected lookup %s %+v", id, k)
 			}
 			return Estimate{1160}
@@ -40,7 +40,7 @@ func TestClosingPolicyChoosesEarliestSupportedMember(t *testing.T) {
 func TestClosingPolicyPreservesObservedEvidenceAndMemberOrderIndependence(t *testing.T) {
 	const cx = "sydney"
 	x, y := "a", "b"
-	k := Key{"cx", cx}
+	k := Key{Code: "cx", Event: cx}
 	in := GateInput{Issue: 1000, Directions: map[string]string{x: "S", y: "N"}, Forecasts: map[string]map[Key]Estimate{x: {k: {1250}}, y: {k: {1280}}}, Stamps: map[string]map[Key]float64{}}
 	trains := map[string]Train{x: {ID: x, Kind: "DART"}, y: {ID: y, Kind: "DART"}}
 	for _, ids := range [][]string{{x, y}, {y, x}} {
@@ -50,7 +50,7 @@ func TestClosingPolicyPreservesObservedEvidenceAndMemberOrderIndependence(t *tes
 			t.Fatalf("order affected forecast: %+v", w)
 		}
 	}
-	in.Stamps[x] = map[Key]float64{Key{"SMONT", "D"}: 950, Key{"SIDNY", "A"}: 990}
+	in.Stamps[x] = map[Key]float64{Key{Code: "SMONT", Event: "D"}: 950, Key{Code: "SIDNY", Event: "A"}: 990}
 	w := []GateWindow{{Start: 1105, End: 1310, IDs: []string{x, y}}}
 	crossingProfileFor(cx).refineClosingStarts(in, cx, w, trains, 0, nil, func(string, Key) Estimate {
 		t.Fatal("already-observed passage must not use a forecast")
@@ -64,7 +64,7 @@ func TestClosingPolicyPreservesObservedEvidenceAndMemberOrderIndependence(t *tes
 func TestConfiguredBoardEvidenceOnlyMovesAnUpcomingClosure(t *testing.T) {
 	const id = "local"
 	const cx = "sandymount"
-	in := GateInput{Issue: 1000, Directions: map[string]string{id: "S"}, Forecasts: map[string]map[Key]Estimate{id: {{"cx", cx}: {1214}}}}
+	in := GateInput{Issue: 1000, Directions: map[string]string{id: "S"}, Forecasts: map[string]map[Key]Estimate{id: {{Code: "cx", Event: cx}: {1214}}}}
 	for _, tc := range []struct {
 		name    string
 		prevEnd float64
@@ -91,7 +91,7 @@ func TestClosingRefreshGuardUsesWholeCycleMembership(t *testing.T) {
 	revised := []GateWindow{{Start: 920, End: 1120, IDs: ids}}
 	cross := map[string]map[Key]Estimate{}
 	for _, id := range ids {
-		cross[id] = map[Key]Estimate{{"cx", cx}: {1000}}
+		cross[id] = map[Key]Estimate{{Code: "cx", Event: cx}: {1000}}
 	}
 	h.protect(900, 0, original, revised, cross, nil, cx)
 	if revised[0].Start != 850 {
@@ -115,9 +115,9 @@ func TestConfiguredReferenceTriggerMarkers(t *testing.T) {
 		want       Key
 		present    bool
 	}{
-		{"lansdowne", "S", Key{"GCDK", "A"}, true},
-		{"serpentine", "S", Key{"GCDK", "D"}, true},
-		{"serpentine", "N", Key{"SIDNY", "D"}, true},
+		{"lansdowne", "S", Key{Code: "GCDK", Event: "A"}, true},
+		{"serpentine", "S", Key{Code: "GCDK", Event: "D"}, true},
+		{"serpentine", "N", Key{Code: "SIDNY", Event: "D"}, true},
 		{"merrion", "N", Key{}, false},
 		{"lansdowne", "N", Key{}, false},
 	} {
@@ -140,13 +140,13 @@ func TestClosingProfileUsesSameAlgorithmAtEveryCrossing(t *testing.T) {
 			}
 			// Give every crossing the same synthetic marker and rule.
 			// No crossing ID needs its own closing-time implementation.
-			marker := Key{"TEST", "D"}
+			marker := Key{Code: "TEST", Event: "D"}
 			profile.direction = map[string]directionProfile{"S": {closing: []closingPolicy{{
 				marker: closingMarker{key: marker}, lookahead: 600, maxAdvance: 30, trainKind: "DART",
 			}}}}
 			const id = "synthetic"
 			in := GateInput{Issue: 1000, Directions: map[string]string{id: "S"},
-				Forecasts: map[string]map[Key]Estimate{id: {{"cx", cx}: {1250}, marker: {1090}}}}
+				Forecasts: map[string]map[Key]Estimate{id: {{Code: "cx", Event: cx}: {1250}, marker: {1090}}}}
 			w := []GateWindow{{Start: 1105, End: 1290, IDs: []string{id}}}
 			profile.refineClosingStarts(in, cx, w, map[string]Train{id: {ID: id, Kind: "DART"}}, 0, nil, nil)
 			if w[0].Start != 1090 || w[0].End != 1290 || !reflect.DeepEqual(w[0].IDs, []string{id}) {

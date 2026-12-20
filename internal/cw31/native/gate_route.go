@@ -1,24 +1,22 @@
 package native
 
 import (
-	"math"
-	"slices"
+	"crossingwatch/internal/corridor"
 )
 
 func validGateDirection(d string) bool { return d == "N" || d == "S" }
 
-var gateNorthOrder = func() []string {
-	order := slices.Clone(CrossingOrder)
-	slices.Reverse(order)
-	return order
-}()
+var (
+	gateNorthOrder = corridor.TravelOrder("N")
+	gateSouthOrder = corridor.TravelOrder("S")
+)
 
 func gateRoute(direction string) []string {
 	switch direction {
 	case "N":
 		return gateNorthOrder
 	case "S":
-		return CrossingOrder
+		return gateSouthOrder
 	}
 	return nil
 }
@@ -46,11 +44,11 @@ func VisiblePassage(direction, crossing string, stamps map[Key]float64) (float64
 	for k := range stamps {
 		codes = append(codes, k.Code)
 	}
-	a, b, ok := bracket(direction, crossKM, codes)
+	a, b, ok := corridor.Bracket(direction, crossKM, codes)
 	if !ok {
 		return 0, false
 	}
-	da, ab := stamps[Key{a, "D"}], stamps[Key{b, "A"}]
+	da, ab := stamps[Key{Code: a, Event: "D"}], stamps[Key{Code: b, Event: "A"}]
 	f := (crossKM - ST[a]) / (ST[b] - ST[a])
 	if da != 0 && ab != 0 && ab-da >= 0 && ab-da <= 900 {
 		return da + (ab-da)*f, true
@@ -58,7 +56,7 @@ func VisiblePassage(direction, crossing string, stamps map[Key]float64) (float64
 	if ab != 0 {
 		return ab - (1-f)*90, true
 	}
-	if bd := stamps[Key{b, "D"}]; bd != 0 {
+	if bd := stamps[Key{Code: b, Event: "D"}]; bd != 0 {
 		return (bd - 30) - (1-f)*90, true
 	}
 	return 0, false
@@ -69,4 +67,4 @@ func gateTrigger(cx, direction string) (Key, bool) {
 	return key, key != (Key{})
 }
 
-func gateTravel(a, b string) float64 { return math.Abs(CX[a]-CX[b]) * 1000 / gateMaxSpeed }
+func gateTravel(a, b string) float64 { return corridor.MinimumTravelSeconds(a, b) }

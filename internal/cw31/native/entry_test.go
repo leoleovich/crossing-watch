@@ -119,7 +119,7 @@ func TestTrainForecastUnseenTrainNotRestartedAtOrigin(t *testing.T) {
 		t.Fatal(err)
 	}
 	fc, src := d.trainForecast(n, id, nil)
-	q, ok := fc[Key{"cx", "lansdowne"}]
+	q, ok := fc[Key{Code: "cx", Event: "lansdowne"}]
 	due := d.Zero + r.Schedule["LDWNE"][0]
 	if !ok || src != "entry" || q[0] > n+1800 || q[0] < due-300 || q[0] > due+300 {
 		t.Fatalf("source %q, Lansdowne %v; want entry estimate within 5 min of schedule %v (issue %v)", src, q[0], due, n)

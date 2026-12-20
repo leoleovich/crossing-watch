@@ -49,7 +49,7 @@ func (profile crossingProfile) refineClosingStarts(in GateInput, cx string, wind
 		valid := true
 		for _, id := range w.IDs {
 			d := in.Directions[id]
-			t := in.Forecasts[id][Key{"cx", cx}][0]
+			t := in.Forecasts[id][Key{Code: "cx", Event: cx}][0]
 			if held[id] > 0 {
 				t = held[id]
 			}
@@ -69,7 +69,7 @@ func (profile crossingProfile) refineClosingStarts(in GateInput, cx string, wind
 		for _, id := range w.IDs {
 			t := trains[id]
 			d := in.Directions[id]
-			pass := in.Forecasts[id][Key{"cx", cx}]
+			pass := in.Forecasts[id][Key{Code: "cx", Event: cx}]
 			eta := pass[0]
 			if held[id] > 0 {
 				eta = held[id]

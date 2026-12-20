@@ -1,10 +1,16 @@
-package native
+package trajectory
 
 import (
+	"cmp"
+	"crossingwatch/internal/corridor"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 )
+
+var stationDistances = corridor.Stations()
+var crossingDistances = corridor.CrossingDistances()
 
 const (
 	analogDaySeconds  = 86400
@@ -38,7 +44,7 @@ func analogTOD(t float64) float64 {
 func analogCorridor(seq []string) []string {
 	c := make([]string, 0, len(seq))
 	for _, s := range seq {
-		if _, ok := ST[s]; ok {
+		if _, ok := stationDistances[s]; ok {
 			c = append(c, s)
 		}
 	}
@@ -66,15 +72,15 @@ func NewTrip(id, dir, kind string, seq []string, ev, known map[Key]float64) *Tri
 		Seq: seq, Ev: ev, Known: known,
 		Passage: make(map[string]float64), PassageKnown: make(map[string]float64),
 	}
-	for crossing, km := range CX {
-		a, b, ok := bracket(dir, km, cor)
+	for crossing, km := range crossingDistances {
+		a, b, ok := corridor.Bracket(dir, km, cor)
 		if !ok {
 			continue
 		}
 		da := analogFirstNonzero(ev[Key{a, "D"}], ev[Key{a, "A"}])
 		ab := analogFirstNonzero(ev[Key{b, "A"}], ev[Key{b, "D"}])
 		if da != 0 && ab != 0 && ab-da >= 0 && ab-da <= 900 {
-			tr.Passage[crossing] = da + (ab-da)*(km-ST[a])/(ST[b]-ST[a])
+			tr.Passage[crossing] = da + (ab-da)*(km-stationDistances[a])/(stationDistances[b]-stationDistances[a])
 			if known != nil {
 				ka := analogFirstNonzero(known[Key{a, "D"}], known[Key{a, "A"}])
 				kb := analogFirstNonzero(known[Key{b, "A"}], known[Key{b, "D"}])
@@ -108,12 +114,11 @@ func newAnalogIndex(trips []*Trip) AnalogIndex {
 		}
 	}
 	for _, rows := range out {
-		sort.SliceStable(rows, func(i, j int) bool {
-			a, b := rows[i], rows[j]
-			if a.tod != b.tod {
-				return a.tod < b.tod
+		slices.SortStableFunc(rows, func(a, b analogIndexRow) int {
+			if n := cmp.Compare(a.tod, b.tod); n != 0 {
+				return n
 			}
-			return a.trip.ID < b.trip.ID
+			return cmp.Compare(a.trip.ID, b.trip.ID)
 		})
 	}
 	return out
@@ -132,11 +137,11 @@ type weightedAnalogValue struct{ value, weight float64 }
 // Sort weights as well as values, matching sorted((value, weight)) in the
 // original. Order can matter for a quantile sitting exactly at a tie.
 func sortAnalogValues(p []weightedAnalogValue) {
-	sort.Slice(p, func(i, j int) bool {
-		if p[i].value != p[j].value {
-			return p[i].value < p[j].value
+	slices.SortFunc(p, func(a, b weightedAnalogValue) int {
+		if n := cmp.Compare(a.value, b.value); n != 0 {
+			return n
 		}
-		return p[i].weight < p[j].weight
+		return cmp.Compare(a.weight, b.weight)
 	})
 }
 
@@ -219,11 +224,10 @@ func (f *Forecaster) PredictTrain(tid string, av float64, anchor Anchor, seq []s
 	return f.predictTrain(tid, av, anchor, seq, dir, kind, sched, targets, soft, hard, same, Key{}, "")
 }
 
-// The secondary station markers only constrain the crossing immediately ahead.
+// PredictWithDepartureFloor constrains the crossing immediately ahead.
 // They do not impose an extra dwell on a later crossing that is already supported.
-func (f *Forecaster) predictWithNearbyDeparture(tid string, av float64, anchor Anchor, seq []string, dir, kind string, sched map[string][2]float64, targets []Key, soft *float64, hard []Constraint, same []*Trip) map[Key]Estimate {
-	k, crossing := Key{"SMONT", "D"}, "sandymount"
-	if dir != "S" {
+func (f *Forecaster) PredictWithDepartureFloor(k Key, crossing string, tid string, av float64, anchor Anchor, seq []string, dir, kind string, sched map[string][2]float64, targets []Key, soft *float64, hard []Constraint, same []*Trip) map[Key]Estimate {
+	if k == (Key{}) || crossing == "" {
 		return f.PredictTrain(tid, av, anchor, seq, dir, kind, sched, targets, soft, hard, same)
 	}
 	station, at := -1, -1
@@ -363,7 +367,7 @@ func (f *Forecaster) predictTrain(tid string, av float64, anchor Anchor, seq []s
 	vals := make([]weightedAnalogValue, 0, len(pool))
 	for _, tg := range targets {
 		if tg.Code == "cx" {
-			if _, _, ok := bracket(dir, CX[tg.Event], cor); !ok {
+			if _, _, ok := corridor.Bracket(dir, crossingDistances[tg.Event], cor); !ok {
 				continue
 			}
 		}
@@ -416,13 +420,13 @@ func (f *Forecaster) predictTrain(tid string, av float64, anchor Anchor, seq []s
 		cum[k] = shift
 	}
 	if shift != 0 {
-		for crossing, km := range CX {
+		for crossing, km := range crossingDistances {
 			k := Key{"cx", crossing}
 			v, ok := out[k]
 			if !ok {
 				continue
 			}
-			if a, _, ok := bracket(dir, km, cor); ok {
+			if a, _, ok := corridor.Bracket(dir, km, cor); ok {
 				v[0] += cum[Key{a, "D"}]
 				out[k] = v
 			}
@@ -435,7 +439,7 @@ func (f *Forecaster) predictTrain(tid string, av float64, anchor Anchor, seq []s
 		delete(out, localDeparture)
 		delta := sched[localDeparture.Code][1] - p["floor"] - departure[0]
 		if hasDeparture && hasPassage && delta > 0 {
-			route := gateRoute(dir)
+			route := corridor.TravelOrder(dir)
 			for i, c := range route {
 				if c != localCrossing || i+1 == len(route) {
 					continue
@@ -444,7 +448,7 @@ func (f *Forecaster) predictTrain(tid string, av float64, anchor Anchor, seq []s
 					if q, exists := out[Key{"cx", next}]; exists {
 						// Respect the first supported crossing already ahead,
 						// including when an intermediate crossing is missing.
-						delta = math.Min(delta, q[0]-passage[0]-gateTravel(c, next))
+						delta = math.Min(delta, q[0]-passage[0]-corridor.MinimumTravelSeconds(c, next))
 						break
 					}
 				}

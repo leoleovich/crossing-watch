@@ -13,13 +13,13 @@ func TestDropoutNeedsDepartureEvidenceAfterNewerNotRunningReport(t *testing.T) {
 	out := Result{Windows: map[string][]Window{
 		"lansdowne": {{Start: epoch + 340, End: epoch + 480, Members: []Member{{ID: train.ID, ETA: epoch + 450}}}},
 	}}
-	move := map[string]map[Key]float64{train.ID: {{"CNLLY", "A"}: float64(epoch - 16)}}
+	move := map[string]map[Key]float64{train.ID: {{Code: "CNLLY", Event: "A"}: float64(epoch - 16)}}
 	d.observe(epoch, 0, []Train{train, peer}, out, move)
 	got, kept := d.restore(Request{Epoch: epoch + 300, Available: true, Trains: []Train{peer}})
 	if len(got) != 1 || got[0].ID != peer.ID || len(kept) != 0 {
 		t.Fatal("terminal arrival and a newer not-running status must not authorize stale continuation")
 	}
-	move[train.ID][Key{"CNLLY", "D"}] = float64(epoch - 1)
+	move[train.ID][Key{Code: "CNLLY", Event: "D"}] = float64(epoch - 1)
 	d.observe(epoch, 0, []Train{train, peer}, out, move)
 	got, kept = d.restore(Request{Epoch: epoch + 300, Available: true, Trains: []Train{peer}})
 	if len(got) != 2 || kept[train.ID]["lansdowne"] != epoch+450 {

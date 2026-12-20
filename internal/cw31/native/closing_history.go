@@ -33,7 +33,7 @@ func (s closingHistory) protect(epoch int64, offset int, stock, trial []GateWind
 		}
 		future := true
 		for _, id := range w.IDs {
-			eta := cross[id][Key{"cx", cx}][0]
+			eta := cross[id][Key{Code: "cx", Event: cx}][0]
 			if v, ok := held[id]; ok {
 				eta = v
 			}

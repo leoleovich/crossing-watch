@@ -87,7 +87,7 @@ func (d *Day) Ingest(n float64, trains []Train, routes map[string][]Stop, utcOff
 				if v == 0 || v > n+5 {
 					continue
 				}
-				target := Key{c, [2]string{"A", "D"}[i]}
+				target := Key{Code: c, Event: [2]string{"A", "D"}[i]}
 				stamps := s.Stamps[id]
 				if stamps == nil {
 					stamps = make(map[Key][]Stamp)

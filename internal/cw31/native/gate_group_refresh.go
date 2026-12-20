@@ -44,7 +44,7 @@ func (old groupingHistory) retry(in GateInput, current map[string][]GateWindow, 
 	}
 	for _, cx := range CrossingOrder {
 		before, after := old.windows[cx], current[cx]
-		k := Key{"cx", cx}
+		k := Key{Code: "cx", Event: cx}
 		for i := 0; i+1 < len(before); i++ {
 			first, next := before[i], before[i+1]
 			if first.Unsupported || next.Unsupported || len(first.IDs) != 2 || len(next.IDs) != 1 || next.Start-first.End < gateMinOpen || next.Start-first.End > 90 {
@@ -98,7 +98,7 @@ func hasSameApproachEvidence(before map[Key]Estimate, in GateInput, id, cx strin
 
 func (r groupingRetry) accepts(candidate map[string][]GateWindow, held gateTimes, in GateInput) bool {
 	ws := candidate[r.crossing]
-	passage := in.Forecasts[r.following][Key{"cx", r.crossing}][0]
+	passage := in.Forecasts[r.following][Key{Code: "cx", Event: r.crossing}][0]
 	delay := held[r.crossing][r.following] - passage
 	if delay < 60 || delay > 180 {
 		return false

@@ -1,6 +1,7 @@
 package native
 
 import (
+	"crossingwatch/internal/cw31/trajectory"
 	"fmt"
 	"testing"
 )
@@ -21,9 +22,9 @@ func TestOriginScheduleContinuesPastEntryAbstentionBoundary(t *testing.T) {
 		events := make(map[Key]float64)
 		for j, c := range seq {
 			v := float64(depart+offset[j]) + float64(i*15)
-			events[Key{c, "A"}], events[Key{c, "D"}] = v, v
+			events[Key{Code: c, Event: "A"}], events[Key{Code: c, Event: "D"}] = v, v
 		}
-		analogs = append(analogs, NewTrip(fmt.Sprintf("E%03d|history", i), "S", "DART", seq, events, nil))
+		analogs = append(analogs, trajectory.NewTrip(fmt.Sprintf("E%03d|history", i), "S", "DART", seq, events, nil))
 	}
 	row := func(at int64) Train {
 		return Train{ID: id, Code: "E900", Direction: "S", State: "scheduled", Boards: []Board{
@@ -53,8 +54,8 @@ func TestOriginScheduleContinuesPastEntryAbstentionBoundary(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := entryDay(t, float64(before), []Train{row(before)}, map[string][]Stop{id: r})
-			d.forecaster = NewForecaster(analogs)
-			marker := Key{"cx", "lansdowne"}
+			d.forecaster = trajectory.NewForecaster(analogs)
+			marker := Key{Code: "cx", Event: "lansdowne"}
 			old := d.TrainForecast(float64(before), id, nil)
 			if old[marker][0] <= float64(depart) {
 				t.Fatalf("fixture has no initial schedule-based forecast: %v", old)

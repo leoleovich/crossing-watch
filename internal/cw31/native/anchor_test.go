@@ -9,13 +9,13 @@ func TestAnchorIgnoresOffRouteAndNotYetVisibleEvents(t *testing.T) {
 	id := "E999|08 Dec 2026"
 	d := &Day{Routes: map[string]Route{"E999": {Seq: []string{"HOWTH", "CNLLY", "TARA", "PERSE", "GCDK"}}}}
 	d.same = &sameDay{ev: map[string]map[Key][]Stamp{id: {
-		{"BRAY", "A"}:  {{At: 100, Time: 95}},
-		{"CNLLY", "D"}: {{At: 200, Time: 190}},
-		{"TARA", "A"}:  {{At: 300, Time: 290}},
-		{"PERSE", "A"}: {{At: 900, Time: 890}},
+		{Code: "BRAY", Event: "A"}:  {{At: 100, Time: 95}},
+		{Code: "CNLLY", Event: "D"}: {{At: 200, Time: 190}},
+		{Code: "TARA", Event: "A"}:  {{At: 300, Time: 290}},
+		{Code: "PERSE", Event: "A"}: {{At: 900, Time: 890}},
 	}}}
 	for i := 0; i < 20; i++ {
-		if a, ok := d.anchor(id, 400); !ok || a != (Anchor{"TARA", "A", 290}) {
+		if a, ok := d.anchor(id, 400); !ok || a != (Anchor{Code: "TARA", Event: "A", Time: 290}) {
 			t.Fatalf("anchor %v %v, want the visible Tara Street arrival at 290", a, ok)
 		}
 	}
