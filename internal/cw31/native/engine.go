@@ -182,6 +182,7 @@ func (e *Engine) Predict(ctx context.Context, req Request) (Result, error) {
 		})
 		e.closingPrior[cx].protect(req.Epoch, req.UTCOffset, stock, raw[cx], cross, held[cx], cx)
 	}
+	recoverActiveOpposingFollower(gateInput, raw, held, byID)
 	result, err := serializeForecast(req.Epoch, req.UTCOffset, raw, held, cross, byID, func(id, cx string) (float64, bool) {
 		return VisiblePassage(directions[id], cx, asOf[id])
 	})
