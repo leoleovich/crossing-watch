@@ -26,6 +26,10 @@ func fitGateCycles(inputs []gateCandidate, p gateParams, theta float64, locked m
 	})
 	out := make([]GateWindow, 0, len(rem))
 	held := make(map[string]float64)
+	direction := make(map[string]string, len(inputs))
+	for _, c := range inputs {
+		direction[c.id] = c.direction
+	}
 	for len(rem) > 0 {
 		a := rem[0]
 		rem = rem[1:]
@@ -34,7 +38,7 @@ func fitGateCycles(inputs []gateCandidate, p gateParams, theta float64, locked m
 			prev := &out[len(out)-1]
 			if a.amber < prev.End+gateMinOpen {
 				if locked[a.id] || !allowHold {
-					out = unavailableWith(out, a, p.release)
+					out = unavailableBecause(out, a, p.release, unavailableReason(*prev, a, locked[a.id], direction))
 					continue
 				}
 				a.amber = prev.End + math.Max(gateMinOpen, p.reopen)
@@ -99,7 +103,13 @@ func fitGateCycles(inputs []gateCandidate, p gateParams, theta float64, locked m
 			// (CW-05: never asserted open); the held train queues again behind it.
 			b := rem[conflict]
 			rem = append(rem[:conflict], rem[conflict+1:]...)
-			out = unavailableWith(out, b, p.release)
+			reason := gateReasonQueuedOpening
+			if !locked[b.id] {
+				reason = gateReasonNoHold
+			} else if !b.observedTriggerAmber {
+				reason = gateReasonRouteLocked
+			}
+			out = unavailableBecause(out, b, p.release, reason)
 			delete(held, a.id)
 			rem = append([]gateCandidate{orig}, rem...)
 			continue
@@ -107,6 +117,46 @@ func fitGateCycles(inputs []gateCandidate, p gateParams, theta float64, locked m
 		out = append(out, w)
 	}
 	return out, held
+}
+
+// Why the solver withheld a road estimate for a span (CW-05). These trace a hidden train to the
+// rule that kept it out of a supported cycle; they never change the forecast.
+const (
+	gateReasonFullCycle      = "observed-closing-in-full-cycle"
+	gateReasonSameDirection  = "observed-closing-in-same-direction-cycle"
+	gateReasonUnderMinimum   = "observed-closing-under-minimum-opening"
+	gateReasonBehindSpan     = "observed-closing-behind-unavailable-span"
+	gateReasonQueuedOpening  = "observed-closing-in-queued-opening"
+	gateReasonRouteLocked    = "route-locked-without-confirmed-amber"
+	gateReasonNoHold         = "closing-in-previous-cycle-without-holds"
+	gateReasonQueueUnsettled = "queue-unresolved"
+)
+
+// unavailableReason names the rule that kept follower a out of the previous cycle prev.
+func unavailableReason(prev GateWindow, a gateCandidate, routeLocked bool, direction map[string]string) string {
+	switch {
+	case !routeLocked:
+		return gateReasonNoHold
+	case !a.observedTriggerAmber:
+		return gateReasonRouteLocked
+	case prev.Unsupported:
+		return gateReasonBehindSpan
+	case len(prev.IDs) >= 2:
+		return gateReasonFullCycle
+	case len(prev.IDs) == 1 && direction[prev.IDs[0]] == a.direction:
+		return gateReasonSameDirection
+	}
+	return gateReasonUnderMinimum
+}
+
+// unavailableBecause is unavailableWith that records why the span was withheld. A span that was
+// already unavailable keeps its first cause.
+func unavailableBecause(windows []GateWindow, a gateCandidate, release float64, reason string) []GateWindow {
+	out := unavailableWith(windows, a, release)
+	if last := len(out) - 1; out[last].Reason == "" {
+		out[last].Reason = reason
+	}
+	return out
 }
 
 // unavailableWith includes the conflicting closing in the unavailable span.

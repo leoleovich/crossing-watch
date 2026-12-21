@@ -194,6 +194,11 @@ func GateForecast(in GateInput) (map[string][]GateWindow, map[string]map[string]
 	w := make(map[string][]GateWindow, len(CrossingOrder))
 	for _, cx := range CrossingOrder {
 		w[cx], _ = p.crossing(cx, nil, false)
+		for i := range w[cx] {
+			if w[cx][i].Unsupported {
+				w[cx][i].Reason = gateReasonQueueUnsettled
+			}
+		}
 	}
 	return w, newGateTimes()
 }

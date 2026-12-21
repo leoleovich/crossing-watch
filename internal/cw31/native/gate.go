@@ -48,4 +48,5 @@ type GateWindow struct {
 	Start, End  float64
 	IDs         []string
 	Unsupported bool
+	Reason      string // why an unsupported span is withheld (diagnostics only)
 }

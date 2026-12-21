@@ -22,6 +22,9 @@ func serializeForecast(epoch int64, offset int, raw map[string][]GateWindow, hel
 				continue
 			}
 			v := Window{Start: a, End: b, Unavailable: w.Unsupported, Members: make([]Member, 0, len(w.IDs))}
+			if w.Unsupported {
+				v.UnavailableReason = w.Reason
+			}
 			for _, id := range w.IDs {
 				t, ok := byID[id]
 				if !ok {

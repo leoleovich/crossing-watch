@@ -16,6 +16,7 @@ type Window struct {
 	Start, End, EstimatedBreakBefore int64
 	Members                          []Member
 	Unavailable                      bool
+	UnavailableReason                string // the gate rule that withheld an unavailable span (diagnostics)
 }
 
 type Result struct {

@@ -89,6 +89,7 @@ func nativeResponse(src native.Result) cw31Response {
 			if w.Unavailable {
 				v.Trains = []Train{}
 				v.CandidateTrains = ts
+				v.UnavailableReason = w.UnavailableReason
 			} else {
 				v.Trains = ts
 				v.NominalCount = len(ts)

@@ -29,6 +29,7 @@ type Window struct {
 	EstimatedBreakBefore    int64   `json:"estimatedBreakBefore,omitempty"`
 	GateForecastUnavailable bool    `json:"gateForecastUnavailable,omitempty"`
 	CandidateTrains         []Train `json:"candidateTrains,omitempty"`
+	UnavailableReason       string  `json:"unavailableReason,omitempty"`
 }
 type TimingHint struct {
 	ID      string `json:"id"`
