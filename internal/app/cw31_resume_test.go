@@ -155,3 +155,31 @@ func TestForecastResumeRejectsStaleFutureAndWrongOffset(t *testing.T) {
 		}
 	}
 }
+
+func TestForecastResumeBuildChangeRestoresSourceEvidence(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "state")
+	n := time.Date(2026, 12, 14, 11, 0, 0, 0, time.UTC).Unix()
+	before, err := newCW31(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before.resume = forecastResume{path: path, build: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+	if _, err = before.predict(ctx, syntheticResumeRequest(n)); err != nil {
+		t.Fatal(err)
+	}
+	after, err := newCW31(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after.resume = forecastResume{path: path, build: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+	if !after.tryResume(n+45, 0) {
+		t.Fatal("compatible prior-build public train evidence was not restored")
+	}
+	req := syntheticResumeRequest(n)
+	req.Epoch = n + 45
+	result, err := after.predict(ctx, req)
+	if err != nil || !result.Available {
+		t.Fatalf("current forecast unavailable after restore: %v", err)
+	}
+}

@@ -1,6 +1,9 @@
 package native
 
-import "strings"
+import (
+	"math"
+	"strings"
+)
 
 type closingMarker struct {
 	key         Key
@@ -42,4 +45,20 @@ func (p crossingProfile) closingPolicyFor(direction, kind string) (closingPolicy
 		}
 	}
 	return closingPolicy{}, false
+}
+
+// boundStart applies the same directional policy limits to both ordinary
+// cycle refinement and recovery of an active, independently evidenced cycle.
+func (rule closingPolicy) boundStart(start, proposed, eta, earlyPassage float64) float64 {
+	cap := start + rule.maxDelay
+	if rule.minPassageLead > 0 {
+		cap = math.Min(cap, eta-rule.minPassageLead)
+	}
+	if rule.earlyPassageBuffer > 0 && earlyPassage > 0 {
+		cap = math.Min(cap, earlyPassage-rule.earlyPassageBuffer)
+	}
+	if cap < start && rule.maxAdvance == 0 {
+		cap = start
+	}
+	return math.Max(start-rule.maxAdvance, math.Min(proposed, cap))
 }

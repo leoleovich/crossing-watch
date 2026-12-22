@@ -81,17 +81,7 @@ func (profile crossingProfile) refineClosingStarts(in GateInput, cx string, wind
 				(rule.previousGap == 0 || i == 0 || w.Start-windows[i-1].End >= rule.previousGap) &&
 				(rule.followingGap == 0 || i+1 == len(windows) || windows[i+1].Start-w.End >= rule.followingGap) {
 				if proposed, found := closingSignal(in, t, rule.marker, offset, start, estimate); found && proposed < eta && w.End >= eta {
-					cap := start + rule.maxDelay
-					if rule.minPassageLead > 0 {
-						cap = math.Min(cap, eta-rule.minPassageLead)
-					}
-					if rule.earlyPassageBuffer > 0 && pass[1] > 0 {
-						cap = math.Min(cap, pass[1]-rule.earlyPassageBuffer)
-					}
-					if cap < start && rule.maxAdvance == 0 {
-						cap = start
-					}
-					start = math.Max(start-rule.maxAdvance, math.Min(proposed, cap))
+					start = rule.boundStart(start, proposed, eta, pass[1])
 				}
 			}
 			result = math.Min(result, start)

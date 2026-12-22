@@ -67,4 +67,21 @@ func TestResumePreservesEveryForecastPrior(t *testing.T) {
 	if err = restored.RestoreResume(payload, epoch+301, 0); err == nil {
 		t.Fatal("expired state accepted")
 	}
+	changed, err := NewEngine()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = changed.RestoreObservedResume(payload, epoch+45, 0); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(e.day.State, changed.day.State) || !reflect.DeepEqual(e.dropout.cancelled, changed.dropout.cancelled) {
+		t.Fatal("source evidence was lost")
+	}
+	if len(changed.dropout.tracks) != 0 || len(changed.closingPrior) != 0 || changed.groupingPrior.issue != 0 || changed.narrowPrior.issue != 0 || len(changed.day.nearExitPrior) != 0 || len(changed.day.lastEntries) != 0 || len(changed.day.nearExitCorrections) != 0 || len(changed.day.previousOrigin) != 0 {
+		t.Fatal("previous build's predictions survived source-only restoration")
+	}
+	if _, ok := changed.day.Routes["E000"]; ok {
+		t.Fatal("old build's synthetic route override survived")
+	}
+
 }

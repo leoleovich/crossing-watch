@@ -45,6 +45,16 @@ func (e *Engine) MarshalResume(epoch int64) ([]byte, error) {
 // RestoreResume never returns or serves a saved forecast. Current feed polling
 // still must succeed. Invalid, stale or cross-day data simply cannot restore.
 func (e *Engine) RestoreResume(data []byte, now int64, offset int) error {
+	return e.restoreResume(data, now, offset, true)
+}
+
+// Restore only source evidence when a different build produced the cache.
+// Current-version routes and prior-free gate solving avoid old model decisions.
+func (e *Engine) RestoreObservedResume(data []byte, now int64, offset int) error {
+	return e.restoreResume(data, now, offset, false)
+}
+
+func (e *Engine) restoreResume(data []byte, now int64, offset int, includeForecastPriors bool) error {
 	if len(data) == 0 || len(data) > maxResumeBytes {
 		return errors.New("invalid resume size")
 	}
@@ -68,7 +78,7 @@ func (e *Engine) RestoreResume(data []byte, now int64, offset int) error {
 	if err != nil {
 		return err
 	}
-	if len(s.Routes) > 0 {
+	if includeForecastPriors && len(s.Routes) > 0 {
 		day.Routes = s.Routes
 	}
 	e.date, e.offset, e.day = s.Date, s.Offset, day
@@ -76,6 +86,8 @@ func (e *Engine) RestoreResume(data []byte, now int64, offset int) error {
 	e.closingPrior = nil
 	e.groupingPrior = groupingHistory{}
 	e.narrowPrior = narrowHistory{}
-	e.restorePriors(s.Priors)
+	if includeForecastPriors {
+		e.restorePriors(s.Priors)
+	}
 	return nil
 }

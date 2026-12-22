@@ -198,6 +198,7 @@ func (e *Engine) Predict(ctx context.Context, req Request) (Result, error) {
 		widenPairClosures(gateInput, cx, raw[cx], held[cx])
 	}
 	recoverActiveOpposingFollower(gateInput, raw, held, byID)
+	recoverMarkerFollower(gateInput, raw, held, byID)
 	result, err := serializeForecast(req.Epoch, req.UTCOffset, raw, held, cross, byID, func(id, cx string) (float64, bool) {
 		return VisiblePassage(directions[id], cx, asOf[id])
 	})

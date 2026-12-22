@@ -148,6 +148,7 @@ func NewDay(date string, history *history.History, states ...*State) (*Day, erro
 		dates = dates[len(dates)-26:]
 	}
 	var trips []*Trip
+	routeRank := map[string]int{}
 	for _, prev := range dates {
 		hist, err := history.Day(prev)
 		if err != nil {
@@ -179,7 +180,11 @@ func NewDay(date string, history *history.History, states ...*State) (*Day, erro
 					}
 				}
 			}
-			d.Routes[train.Code] = route
+			rank := timetableDayRank(current, when)
+			if rank >= routeRank[train.Code] {
+				d.Routes[train.Code] = route
+				routeRank[train.Code] = rank
+			}
 			if train.Direction != "" && len(ev) >= 4 {
 				trips = append(trips, trajectory.NewTrip(train.ID, train.Direction, trainKind(train.Code), route.Seq, ev, nil))
 			}
@@ -216,4 +221,17 @@ func trainKind(code string) string {
 		return "DART"
 	}
 	return "other"
+}
+
+// Weekday service codes can be reused for a different weekend route. Prefer
+// the most recent matching service-day timetable, with other history as fallback.
+func timetableDayRank(current, historical time.Time) int {
+	weekend := func(t time.Time) bool { return t.Weekday() == time.Saturday || t.Weekday() == time.Sunday }
+	if !weekend(current) || !weekend(historical) {
+		return 0
+	}
+	if current.Weekday() == historical.Weekday() {
+		return 2
+	}
+	return 1
 }

@@ -80,10 +80,22 @@ func (f *cw31Engine) tryResume(epoch int64, offset int) bool {
 		return false
 	}
 	header, payload, ok := bytes.Cut(data, []byte("\n"))
-	if !ok || string(header) != r.build {
+	if !ok {
 		return false
-	} // derived priors are binary-specific
-	if err = f.model.RestoreResume(payload, epoch, offset); err != nil {
+	}
+	if string(header) == r.build {
+		err = f.model.RestoreResume(payload, epoch, offset)
+	} else {
+		// A compatible checkpoint from a different executable may contain
+		// useful observation history, but its derived predictions are not
+		// evidence. Recompute the current model from operator evidence only.
+		digest, hexErr := hex.DecodeString(string(header))
+		if hexErr != nil || len(digest) != sha256.Size {
+			return false
+		}
+		err = f.model.RestoreObservedResume(payload, epoch, offset)
+	}
+	if err != nil {
 		log.Printf("Ignoring unusable forecast restart cache: %v", err)
 		return false
 	}

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 )
 
 var stationDistances = corridor.Stations()
@@ -283,6 +284,7 @@ func (f *Forecaster) predictTrain(tid string, av float64, anchor Anchor, seq []s
 		}
 		diff := (a.tod - analogTOD(tX)) / p["tod_scale"]
 		w := math.Exp(-(diff * diff))
+		w *= historicalDayTypeWeight(tX, tr.Ev[k0])
 		if p["same_code_w"] != 1 && analogTrainCode(tr.ID) == code {
 			w *= p["same_code_w"]
 		}
@@ -460,4 +462,20 @@ func (f *Forecaster) predictTrain(tid string, av float64, anchor Anchor, seq []s
 		}
 	}
 	return out
+}
+
+// Weekday history remains a fallback on weekends: the public reference
+// archive may contain only a few weekend service days. Do not remove usable
+// trajectories or reduce support for sparse routes.
+const weekendWeekdayWeight = .85
+
+func historicalDayTypeWeight(target, historical float64) float64 {
+	weekend := func(t float64) bool {
+		day := time.Unix(int64(t), 0).UTC().Weekday()
+		return day == time.Saturday || day == time.Sunday
+	}
+	if weekend(target) && !weekend(historical) {
+		return weekendWeekdayWeight
+	}
+	return 1
 }
