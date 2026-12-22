@@ -138,6 +138,7 @@ func (p preparedGate) crossing(cx string, late map[string]float64, allowHold boo
 		}
 		rows = append(rows, gateCandidate{id: id, amber: amber, clear: clear, passage: t, sigma: p.sigma[cx][id], direction: dn, observedTriggerAmber: observedTriggerAmber})
 	}
+	rows = p.reconcileProxyReopening(cx, rows)
 	// The last pass for a crossing is the one returned, so its narrow-join decisions replace earlier ones.
 	stock := map[gateJoinPair]narrowDecision{}
 	p.narrowStock[cx] = stock

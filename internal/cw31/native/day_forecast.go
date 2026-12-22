@@ -122,6 +122,10 @@ func (d *Day) trainForecast(n float64, id string, targets []Key) (map[Key]Estima
 	if standard {
 		targets = defaultTargets
 	}
+	targets = d.routeBoundTargets(n, id, targets)
+	if len(targets) == 0 {
+		return nil, ""
+	}
 	predict := d.forecaster.PredictTrain
 	if standard && kind == "DART" && dn == "S" {
 		predict = withNearbyDeparture(d.forecaster)
