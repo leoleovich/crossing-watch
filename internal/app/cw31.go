@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"time"
 
 	"crossingwatch/internal/cw31/native"
@@ -25,7 +26,10 @@ type cw31Response struct {
 	Windows   map[string][]Window `json:"windows"`
 }
 
-type cw31Engine struct{ model *native.Engine }
+type cw31Engine struct {
+	model  *native.Engine
+	resume forecastResume
+}
 
 // All predictions and live model state belong to the polling goroutine.
 func newCW31(ctx context.Context) (*cw31Engine, error) {
@@ -107,12 +111,23 @@ func (f *cw31Engine) predict(ctx context.Context, request cw31Request) (cw31Resp
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	_, request.UTCOffset = time.Unix(request.Epoch, 0).In(dublin).Zone()
+	if request.Available && len(request.Trains) > 0 {
+		f.tryResume(request.Epoch, request.UTCOffset)
+	}
 	src, err := f.model.Predict(ctx, nativeRequest(request))
 	if err != nil {
 		return cw31Response{}, fmt.Errorf("cw3.1: %w", err)
 	}
 	r := nativeResponse(src)
-	return r, validateCW31WithCarry(r, request, src.CarriedDirections)
+	if err := validateCW31WithCarry(r, request, src.CarriedDirections); err != nil {
+		return r, err
+	}
+	if r.Available {
+		if err := f.saveResume(request.Epoch); err != nil {
+			log.Printf("Could not save forecast restart cache: %v", err)
+		}
+	}
+	return r, nil
 }
 
 func validateCW31(v cw31Response, req cw31Request) error {

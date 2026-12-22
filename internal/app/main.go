@@ -46,6 +46,7 @@ func Run() {
 		if err != nil {
 			log.Fatalf("initialize cw3.1: %v", err)
 		}
+		s.cw31.configureResume()
 	}
 	go func() {
 		failed := 0
