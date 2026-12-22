@@ -33,6 +33,8 @@ type GateInput struct {
 	Over           map[string]map[string]float64
 	Theta          float64
 	joinRetry      map[string]gateJoinPair
+	narrowPrior    map[string]map[gateJoinPair]narrowDecision // narrow-join decisions at the previous refresh
+	narrowJoined   map[string]map[gateJoinPair]bool           // opposing pairs the previous refresh joined as one closure
 }
 
 func VisiblePassage(direction, crossing string, stamps map[Key]float64) (float64, bool) {

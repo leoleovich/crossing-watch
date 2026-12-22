@@ -8,6 +8,9 @@ const (
 	gateMaxPasses  = 8
 	gateGrowthEps  = 1e-9
 	gateSettleEps  = 1e-6
+	// gateNarrowSpread is the widest passage spread (one standard deviation, s) at which a
+	// narrow opposing miss still counts as one closure; see fitGateCycles.
+	gateNarrowSpread = 40.0
 )
 
 type gateParams struct {

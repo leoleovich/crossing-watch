@@ -185,10 +185,16 @@ func (p preparedGate) settle(allowHold bool) (map[string][]GateWindow, gateTimes
 // a queue fit cannot settle without changing an observed event, it retries
 // without holds and finally retains the unresolved raw spans.
 func GateForecast(in GateInput) (map[string][]GateWindow, map[string]map[string]float64) {
+	w, h, _ := gateForecast(in)
+	return w, h
+}
+
+// gateForecast also returns the narrow-join decisions of the returned fit, for the next refresh.
+func gateForecast(in GateInput) (map[string][]GateWindow, map[string]map[string]float64, map[string]map[gateJoinPair]narrowDecision) {
 	p := prepareGate(in)
 	for _, allowHold := range []bool{true, false} {
 		if w, h, ok := p.settle(allowHold); ok {
-			return w, h
+			return w, h, p.narrowStock
 		}
 	}
 	w := make(map[string][]GateWindow, len(CrossingOrder))
@@ -200,7 +206,7 @@ func GateForecast(in GateInput) (map[string][]GateWindow, map[string]map[string]
 			}
 		}
 	}
-	return w, newGateTimes()
+	return w, newGateTimes(), p.narrowStock
 }
 
 // spacingMovable reports whether a locked train's passage at cx may move later to keep

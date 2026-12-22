@@ -71,6 +71,26 @@ func (d *Day) corroboratedLocalDeparture(id, entry string, seq []string, sched m
 	return origin && downstream
 }
 
+// originTimetableMismatch: a board at a not-yet-running service's origin that times its departure
+// further than this from the timetable its code has in the history shows the history timetable is
+// not the one running today (CW-07).
+const originTimetableMismatch = 600 // s
+
+// originBoardDeparture is the expected departure the most recently seen current board row at the
+// origin gives a service that is not yet running (rows kept in originBoards).
+func (d *Day) originBoardDeparture(id, org string, n float64) (float64, bool) {
+	best, seen := 0.0, -1.0
+	for _, row := range d.originBoards[id] {
+		if row.Station != org || row.ExpectedDeparture <= 0 || row.LastLocation != "" || !d.currentBoardRow(row, n) {
+			continue
+		}
+		if at := float64(row.Seen + d.boardOffset); at > seen {
+			best, seen = float64(row.ExpectedDeparture+d.boardOffset), at
+		}
+	}
+	return best, seen >= 0
+}
+
 // withNearbyDeparture binds crossing policy without making the trajectory
 // estimator choose crossings or depend on the barrier solver.
 func withNearbyDeparture(f *Forecaster) func(string, float64, Anchor, []string, string, string, map[string][2]float64, []Key, *float64, []Constraint, []*Trip) map[Key]Estimate {
@@ -147,6 +167,12 @@ func (d *Day) trainForecast(n float64, id string, targets []Key) (map[Key]Estima
 			}
 		}
 		t0 := math.Max(depart+d.originLateness(code, org, depart, n), n)
+		if b, ok := d.originBoardDeparture(id, org, n); ok && math.Abs(b-depart) > originTimetableMismatch {
+			// The board at the origin times this service far from the timetable its code has in the
+			// history (a weekend timetable, for example): that timetable is not today's. Start from the
+			// board's expected departure rather than rolling the timetable departure on with the clock.
+			t0 = math.Max(b, n)
+		}
 		k := Key{Code: org, Event: "D"}
 		same := d.same.tripsNear(dn, k, t0, t0)
 		return predict(id, t0, Anchor{Code: org, Event: "D", Time: t0}, seq, dn, kind, sched, targets, nil, nil, same), "origin"

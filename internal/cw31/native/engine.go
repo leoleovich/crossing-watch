@@ -36,6 +36,14 @@ type Engine struct {
 	dropout       dropoutState
 	closingPrior  map[string]closingHistory
 	groupingPrior groupingHistory
+	narrowPrior   narrowHistory
+}
+
+// narrowHistory is the previous refresh's narrow-join decisions for each pair (see fitGateCyclesNarrow).
+type narrowHistory struct {
+	issue    float64
+	decision map[string]map[gateJoinPair]narrowDecision
+	joined   map[string]map[gateJoinPair]bool // opposing pairs the stock fit joined as one closure
 }
 
 func NewEngine() (*Engine, error) {
@@ -68,12 +76,14 @@ func (e *Engine) Predict(ctx context.Context, req Request) (Result, error) {
 		e.dropout = dropoutState{}
 		e.closingPrior = nil
 		e.groupingPrior = groupingHistory{}
+		e.narrowPrior = narrowHistory{}
 	}
 	e.dropout.cancel(req)
 	if !req.Available || len(req.Trains) == 0 {
 		e.dropout.prune(req.Epoch)
 		e.closingPrior = nil
 		e.groupingPrior = groupingHistory{}
+		e.narrowPrior = narrowHistory{}
 		return result, nil
 	}
 	real := req.Trains
@@ -140,7 +150,11 @@ func (e *Engine) Predict(ctx context.Context, req Request) (Result, error) {
 			return v[0], ok
 		},
 	}
-	raw, held := GateForecast(gateInput)
+	if e.narrowPrior.issue != 0 && n > e.narrowPrior.issue && n-e.narrowPrior.issue <= 90 {
+		gateInput.narrowPrior = e.narrowPrior.decision
+		gateInput.narrowJoined = e.narrowPrior.joined
+	}
+	raw, held, narrowStock := gateForecast(gateInput)
 	if hasCarriedConflict(raw, carries) {
 		// If stale evidence cannot be reconciled, it must not blanket
 		// out a supported forecast for the real trains.
@@ -148,7 +162,7 @@ func (e *Engine) Predict(ctx context.Context, req Request) (Result, error) {
 			delete(directions, id)
 		}
 		carries = nil
-		raw, held = GateForecast(gateInput)
+		raw, held, narrowStock = gateForecast(gateInput)
 	}
 	// Remember the stock grouping, not a restored pairing: a retry cannot
 	// reinforce itself through successive refreshes.
@@ -181,6 +195,7 @@ func (e *Engine) Predict(ctx context.Context, req Request) (Result, error) {
 			return v
 		})
 		e.closingPrior[cx].protect(req.Epoch, req.UTCOffset, stock, raw[cx], cross, held[cx], cx)
+		widenPairClosures(gateInput, cx, raw[cx], held[cx])
 	}
 	recoverActiveOpposingFollower(gateInput, raw, held, byID)
 	result, err := serializeForecast(req.Epoch, req.UTCOffset, raw, held, cross, byID, func(id, cx string) (float64, bool) {
@@ -198,6 +213,7 @@ func (e *Engine) Predict(ctx context.Context, req Request) (Result, error) {
 			e.closingPrior[cx] = makeClosingHistory(req.Epoch, result.Windows[cx])
 		}
 		e.groupingPrior = prior
+		e.narrowPrior = narrowHistory{issue: n, decision: narrowStock, joined: joinedPairs(prior.windows)}
 		e.dropout.observe(req.Epoch, req.UTCOffset, real, result, asOf)
 		day.rememberOriginWindows(n, result)
 	}

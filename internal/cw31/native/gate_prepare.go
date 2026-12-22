@@ -30,13 +30,15 @@ type preparedGate struct {
 	observed, seen, locked                                                        gateSets
 	params                                                                        map[string]gateParams
 	sigma, knownTrigger, estimatedTrigger, knownRearArrival, estimatedRearArrival gateTimes
+	narrowStock                                                                   map[string]map[gateJoinPair]narrowDecision
 }
 
 func prepareGate(in GateInput) preparedGate {
 	p := preparedGate{in: in, ids: orderedKeys(in.Directions), base: newGateTimes(), observed: newGateSets(),
 		seen: newGateSets(), locked: newGateSets(), params: make(map[string]gateParams, len(CrossingOrder)),
 		sigma: newGateTimes(), knownTrigger: newGateTimes(), estimatedTrigger: newGateTimes(),
-		knownRearArrival: newGateTimes(), estimatedRearArrival: newGateTimes()}
+		knownRearArrival: newGateTimes(), estimatedRearArrival: newGateTimes(),
+		narrowStock: make(map[string]map[gateJoinPair]narrowDecision, len(CrossingOrder))}
 	for _, cx := range CrossingOrder {
 		p.params[cx] = crossingGateParams(cx, in.Over)
 		profile := crossingProfileFor(cx)
@@ -67,7 +69,7 @@ func prepareGate(in GateInput) preparedGate {
 					continue
 				}
 				t = q[0]
-				sigma = math.Max(5, (q[2]-q[1])/2.56)
+				sigma = gateSpread(q)
 			}
 			if t < in.Issue-900 || t > in.Issue+3600 {
 				continue
@@ -136,7 +138,11 @@ func (p preparedGate) crossing(cx string, late map[string]float64, allowHold boo
 		}
 		rows = append(rows, gateCandidate{id: id, amber: amber, clear: clear, passage: t, sigma: p.sigma[cx][id], direction: dn, observedTriggerAmber: observedTriggerAmber})
 	}
-	return fitGateCycles(rows, s, p.in.Theta, p.locked[cx], allowHold, p.in.joinRetry[cx])
+	// The last pass for a crossing is the one returned, so its narrow-join decisions replace earlier ones.
+	stock := map[gateJoinPair]narrowDecision{}
+	p.narrowStock[cx] = stock
+	narrow := &narrowState{issue: p.in.Issue, prior: p.in.narrowPrior[cx], stock: stock, joined: p.in.narrowJoined[cx]}
+	return fitGateCyclesNarrow(rows, s, p.in.Theta, p.locked[cx], allowHold, narrow, p.in.joinRetry[cx])
 }
 
 // triggerStart is the closing implied by a trigger event. A trigger more than
