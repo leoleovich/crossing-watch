@@ -87,24 +87,26 @@ func (s *State) init() {
 }
 
 type Day struct {
-	State           *State
-	Routes          map[string]Route
-	Zero            float64
-	HistoryDates    []string
-	forecaster      *Forecaster
-	same            *sameDay
-	names           map[string]string
-	originLag       map[[2]string][]float64
-	entryMemo       map[string]entryEst // per-issue entry estimates (see entryEstimate)
-	entryMemoAt     float64
-	lastEntries     map[string]entryEst
-	originBoards    map[string][]Board // current issue only; timetable corroboration, not progress
-	issueBoards     map[string][]Board // current issue only; each train's rows the boards listed recently
-	positionLoss    bool               // current issue: the boards give most running trains no position
-	coordinateLoss  bool               // current issue: most running trains report no coordinates
-	boardOffset     int64
-	cancelledOrigin map[string]int64 // exact-service cancellation records owned by engine
-	previousOrigin  map[string]originForecast
+	State               *State
+	Routes              map[string]Route
+	Zero                float64
+	HistoryDates        []string
+	forecaster          *Forecaster
+	same                *sameDay
+	names               map[string]string
+	originLag           map[[2]string][]float64
+	entryMemo           map[string]entryEst // per-issue entry estimates (see entryEstimate)
+	entryMemoAt         float64
+	lastEntries         map[string]entryEst
+	originBoards        map[string][]Board // current issue only; timetable corroboration, not progress
+	issueBoards         map[string][]Board // current issue only; each train's rows the boards listed recently
+	positionLoss        bool               // current issue: the boards give most running trains no position
+	coordinateLoss      bool               // current issue: most running trains report no coordinates
+	boardOffset         int64
+	cancelledOrigin     map[string]int64 // exact-service cancellation records owned by engine
+	previousOrigin      map[string]originForecast
+	nearExitPrior       map[string]nearExitEstimate
+	nearExitCorrections map[nearExitBoardKey]float64
 }
 
 func NewDay(date string, history *history.History, states ...*State) (*Day, error) {

@@ -8,9 +8,17 @@ func (d *Day) IssueForecast(n float64) map[string]map[Key]Estimate {
 	d.RebuildSameDay()
 	out := make(map[string]map[Key]Estimate, len(d.State.ActiveIDs))
 	progress := make(map[string]float64, len(d.State.ActiveIDs))
+	nextExitPrior := make(map[string]nearExitEstimate)
 	for _, id := range d.State.ActiveIDs {
 		fc, src := d.trainForecast(n, id, nil)
 		out[id] = fc
+		if a, ok := d.anchor(id, n); ok && a.Event == "A" && trainKind(serviceCode(id)) == "DART" {
+			if cx, ok := nearExitCrossing(a.Code, d.State.Meta[id].Direction); ok {
+				if q, ok := fc[Key{Code: "cx", Event: cx}]; ok && finite(q[0]) {
+					nextExitPrior[id] = nearExitEstimate{a.Code, n, a.Time, q[0] - 1}
+				}
+			}
+		}
 		if len(fc) == 0 || src != "event" {
 			continue
 		}
@@ -73,5 +81,6 @@ func (d *Day) IssueForecast(n float64) map[string]map[Key]Estimate {
 		}
 	}
 	d.lastEntries = d.entryMemo
+	d.nearExitPrior = nextExitPrior
 	return out
 }

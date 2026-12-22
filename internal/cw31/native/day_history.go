@@ -117,7 +117,8 @@ func (d *Day) RebuildSameDay() {
 			}
 			if !stamped {
 				// Copy before modifying a slice shared with the real stamp store.
-				ns := append(append([]Stamp(nil), old...), Stamp{b.At, best.SourceTime - 32})
+				clock := d.inferredBoardEventTime(id, key, b.At, best.SourceTime)
+				ns := append(append([]Stamp(nil), old...), Stamp{b.At, clock})
 				sort.SliceStable(ns, func(i, j int) bool {
 					if ns[i].At == ns[j].At {
 						return ns[i].Time < ns[j].Time
