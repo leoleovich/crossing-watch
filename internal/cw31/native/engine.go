@@ -188,17 +188,18 @@ func (e *Engine) Predict(ctx context.Context, req Request) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	for _, cx := range CrossingOrder {
-		stock := append([]GateWindow(nil), raw[cx]...)
-		crossingProfileFor(cx).refineClosingStarts(gateInput, cx, raw[cx], byID, req.UTCOffset, held[cx], func(id string, k Key) Estimate {
-			v, _ := predictEvent(id, k)
-			return v
-		})
-		e.closingPrior[cx].protect(req.Epoch, req.UTCOffset, stock, raw[cx], cross, held[cx], cx)
-		widenPairClosures(gateInput, cx, raw[cx], held[cx])
+	e.refineGateWindows(req.Epoch, req.UTCOffset, gateInput, raw, held, byID, predictEvent)
+	for _, correction := range day.expiredApproachCandidates(gateInput, raw, held, byID, req.Epoch) {
+		alternative := correction.retry(gateInput)
+		w, h := GateForecast(alternative)
+		e.refineGateWindows(req.Epoch, req.UTCOffset, alternative, w, h, byID, predictEvent)
+		if correction.recovered(w, n) &&
+			retryPreservesCoverage(n, req.UTCOffset, raw, w) &&
+			retryPreservesActiveRoad(n, req.UTCOffset, raw, w) {
+			raw, held, gateInput, cross = w, h, alternative, alternative.Forecasts
+		}
 	}
-	recoverActiveOpposingFollower(gateInput, raw, held, byID)
-	recoverMarkerFollower(gateInput, raw, held, byID)
+
 	result, err := serializeForecast(req.Epoch, req.UTCOffset, raw, held, cross, byID, func(id, cx string) (float64, bool) {
 		return VisiblePassage(directions[id], cx, asOf[id])
 	})
@@ -242,4 +243,19 @@ func memoizeForecastEvents(day *Day, issue float64) func(string, Key) (Estimate,
 		cache[k] = eventValue{v, ok}
 		return v, ok
 	}
+}
+
+// Apply the same refinements for stock and a coverage-checked retry.
+func (e *Engine) refineGateWindows(epoch int64, offset int, gateInput GateInput, raw map[string][]GateWindow, held gateTimes, byID map[string]Train, predictEvent func(string, Key) (Estimate, bool)) {
+	for _, cx := range CrossingOrder {
+		stock := append([]GateWindow(nil), raw[cx]...)
+		crossingProfileFor(cx).refineClosingStarts(gateInput, cx, raw[cx], byID, offset, held[cx], func(id string, k Key) Estimate {
+			v, _ := predictEvent(id, k)
+			return v
+		})
+		e.closingPrior[cx].protect(epoch, offset, stock, raw[cx], gateInput.Forecasts, held[cx], cx)
+		widenPairClosures(gateInput, cx, raw[cx], held[cx])
+	}
+	recoverActiveOpposingFollower(gateInput, raw, held, byID)
+	recoverMarkerFollower(gateInput, raw, held, byID)
 }

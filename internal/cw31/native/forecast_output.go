@@ -5,11 +5,15 @@ import (
 	"math"
 )
 
+func forecastWallSecond(t float64, offset int) int64 {
+	return int64(math.RoundToEven(t - float64(offset)))
+}
+
 func serializeForecast(epoch int64, offset int, raw map[string][]GateWindow, held map[string]map[string]float64,
 	cross map[string]map[Key]Estimate, byID map[string]Train, passage func(id, cx string) (float64, bool)) (Result, error) {
 	result := Result{Epoch: epoch}
 	n := float64(epoch) + float64(offset)
-	wall := func(t float64) int64 { return int64(math.RoundToEven(t - float64(offset))) }
+	wall := func(t float64) int64 { return forecastWallSecond(t, offset) }
 	out := make(map[string][]Window, len(CX))
 	for _, cx := range CrossingOrder {
 		windows := make([]Window, 0, len(raw[cx]))
