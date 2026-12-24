@@ -508,7 +508,7 @@ function render(){
    else if(next&&next.start<=t)say('Delay expected now',`Estimated until ${fmt(next.end)}.`);
    else if(next)say(`Delay expected in ~${mins(next.start-t)} min`,`${fmt(next.start)}–${fmt(next.end)}`);
    else if(uncertainNow)say('No delay time to show');
-   else say('No delay estimated');
+   else say('No trains expected','Next 30 minutes');
  }
  if(!visible.length){
    return;

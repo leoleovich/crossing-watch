@@ -138,7 +138,23 @@ test('no expired estimates or estimates beyond thirty minutes appear in the disp
   const v = render([windowAt(-180, -10, 30),windowAt(1800,2000,2100)], base+30);
   const noEst = render([windowAt(-180,-10,30),windowAt(1900,2000,2100)],base+30);
   assert.equal(noEst.rows.length,0);
-  assert.equal(noEst.headline, 'No delay estimated');
+  assert.equal(noEst.headline, 'No trains expected');
+  assert.equal(noEst.detail, 'Next 30 minutes');
+});
+test('fresh empty crossing forecast distinguishes no trains from missing estimates', () => {
+  for (const mode of ['live','degraded']) {
+    const v=render([],base,{mode,validatedGateCycles:true});
+    assert.equal(v.headline,'No trains expected');
+    assert.equal(v.detail,'Next 30 minutes');
+    assert.equal(v.bands.length,0);
+    assert.equal(v.rows.length,0);
+  }
+  for (const mode of ['unavailable','partial']) {
+    const v=render([],base,{mode,validatedGateCycles:true});
+    assert.equal(v.headline,'No forecast available');
+  }
+  const unresolved=render([],base,{mode:'degraded',conflicts:['missing movement'],validatedGateCycles:true});
+  assert.equal(unresolved.headline,'No forecast available');
 });
 test('limited coverage still shows the schedule and does not give confident trip advice', () => {
   const partial = render([windowAt(-135, 60, 120)], base, {mode:'partial'});
