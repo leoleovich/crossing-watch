@@ -36,6 +36,12 @@ func (p preparedGate) reconcileProxyReopening(cx string, rows []gateCandidate) [
 		if release < p.in.Issue-60 || release > p.in.Issue+90 || b.amber > release || release-b.amber > gateMinOpen {
 			continue
 		}
+		// Confirmed opposing approach inside the first modeled closure is
+		// positive continuity evidence. A leisurely future passage alone
+		// does not establish that the gates opened.
+		if p.seen[cx][a.id] && b.observedTriggerAmber {
+			continue
+		}
 		start := release + math.Max(gateMinOpen, params.reopen)
 		if b.passage-start < gateMinLead+gateNarrowSpread {
 			continue
