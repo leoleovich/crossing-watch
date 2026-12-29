@@ -3,6 +3,7 @@ package native
 import (
 	"sort"
 	"strings"
+	"time"
 )
 
 // These are forecast bounds, not statements about cancellation or barrier state.
@@ -49,23 +50,78 @@ func (d *dropoutState) prune(n int64) {
 	}
 }
 
+// Only a fresh, explicit, dated future origin schedule proves that another
+// row with this code is not a replacement. A running/ambiguous row still
+// cancels the carry, and no movement timestamp or observation clock is renewed.
+func distinctFutureDatedService(priorID string, other Train, req Request) bool {
+	prior, oldOK := serviceDateOf(priorID)
+	next, newOK := serviceDateOf(other.ID)
+	if !oldOK || !newOK || next.Sub(prior) != 24*time.Hour ||
+		(other.CurrentStatus != "N" && !(other.CurrentStatus == "" && other.State == "scheduled")) ||
+		other.LastDetail <= 0 || other.LastDetail > req.Epoch || req.Epoch-other.LastDetail > 120 ||
+		other.LastEvent != 0 || other.ReportedLat != 0 || other.ReportedLon != 0 ||
+		strings.TrimSpace(other.Origin) == "" || strings.TrimSpace(other.Destination) == "" || strings.TrimSpace(other.LastLocation) != "" {
+		return false
+	}
+	for _, stop := range other.Stops {
+		if stop.Arrival != 0 || stop.Departure != 0 {
+			return false
+		}
+	}
+	for _, board := range other.Boards {
+		if strings.TrimSpace(board.LastLocation) != "" {
+			return false
+		}
+	}
+	route := req.Routes[other.ID]
+	if len(route) < 2 {
+		return false
+	}
+	first := route[0]
+	for _, stop := range route {
+		if stop.Arrival != 0 || stop.Departure != 0 {
+			return false
+		}
+		if stop.Order < first.Order {
+			first = stop
+		}
+	}
+	if first.Kind != "O" || first.Code == "" || first.ScheduledD <= req.Epoch+dropoutTTL {
+		return false
+	}
+	departureDate := time.Unix(first.ScheduledD+int64(req.UTCOffset), 0).UTC().Format(time.DateOnly)
+	return departureDate == next.Format(time.DateOnly)
+}
+
 func (d *dropoutState) restore(req Request) ([]Train, map[string]map[string]int64) {
 	d.prune(req.Epoch)
 	if !req.Available || len(req.Trains) == 0 || len(d.tracks) == 0 {
 		return req.Trains, nil
 	}
-	// Same code with another service date is not a gap in an earlier service.
-	realIDs, realCodes := map[string]bool{}, map[string]bool{}
+	// Another dated service can be a replacement, but an independently documented
+	// future departure is not the approaching train whose row disappeared.
+	realIDs := map[string]bool{}
+	realCodes := map[string][]Train{}
 	for _, tr := range req.Trains {
 		realIDs[tr.ID] = true
-		realCodes[serviceCode(tr.ID)] = true
+		code := serviceCode(tr.ID)
+		realCodes[code] = append(realCodes[code], tr)
 	}
+	futureOnly := map[string]bool{}
 	var missing []string
 	for id, tr := range d.tracks {
 		if realIDs[id] {
 			continue
 		}
-		if realCodes[serviceCode(id)] || req.Epoch <= tr.seen {
+		replaced := false
+		for _, other := range realCodes[serviceCode(id)] {
+			if distinctFutureDatedService(id, other, req) {
+				futureOnly[other.ID] = true
+			} else {
+				replaced = true
+			}
+		}
+		if replaced || req.Epoch <= tr.seen {
 			delete(d.tracks, id)
 			continue
 		}
@@ -80,7 +136,7 @@ func (d *dropoutState) restore(req Request) ([]Train, map[string]map[string]int6
 		missing = append(missing, id)
 	}
 	// Avoid converting a broad source outage into a schedule-only forecast.
-	if len(missing) == 0 || len(missing) > dropoutMaxTrains || len(missing) > len(req.Trains) {
+	if len(missing) == 0 || len(missing) > dropoutMaxTrains || len(missing) > len(req.Trains)-len(futureOnly) {
 		return req.Trains, nil
 	}
 	sort.Strings(missing)
@@ -99,7 +155,7 @@ func (d *dropoutState) restore(req Request) ([]Train, map[string]map[string]int6
 			delete(d.tracks, id)
 			continue
 		}
-		out = append(out, tr.train)
+		out = append(out, carriedMovementAsOf(tr.train, tr.seen))
 		allowed[id] = future
 	}
 	return out, allowed
@@ -134,7 +190,7 @@ func (d *dropoutState) observe(now int64, offset int, real []Train, result Resul
 		}
 		delete(d.cancelled, t.ID)
 		// The result gets only already-supported approaching crossings for this service.
-		item := dropoutTrack{train: t, seen: now, passes: map[string]int64{}}
+		item := dropoutTrack{train: carriedMovementAsOf(t, now), seen: now, passes: map[string]int64{}}
 		for cx, ws := range result.Windows {
 			if (CX[cx]-km)*dir <= 0 {
 				continue

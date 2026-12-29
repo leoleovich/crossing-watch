@@ -307,8 +307,10 @@ func (s *Store) poll(ctx context.Context) {
 				routes[id] = tr.RouteSchedule
 			}
 		}
-		v, err := s.cw31.predict(ctx, cw31Request{Epoch: now, Available: !primaryFeedInterrupted(snap) && (len(rows) > 0 || len(cur.rows) > 0),
-			Trains: diag.Trains, Routes: routes, Cancelled: cancelled})
+		request := cw31Request{Epoch: now, Available: !primaryFeedInterrupted(snap) && (len(rows) > 0 || len(cur.rows) > 0),
+			Trains: diag.Trains, Routes: routes, Cancelled: cancelled}
+		input := forecastInputDiagnostic(request)
+		v, err := s.cw31.predict(ctx, request)
 		if err != nil || !v.Available {
 			snap.Mode = "unavailable"
 			snap.Windows = nil
@@ -320,7 +322,13 @@ func (s *Store) poll(ctx context.Context) {
 			snap.Windows = v.Windows
 		}
 		diag = diagnostic(snap, t, s.boardStatus, s.currentStatus, started, s.pollSequence)
+		diag.ForecastInput = input
 	}
+	s.publishSnapshot(snap, diag)
+}
+
+// publishSnapshot is the exact accepted poll publication path.
+func (s *Store) publishSnapshot(snap Snapshot, diag DiagnosticSnapshot) {
 	s.mu.Lock()
 	if snap.ForecastModel == "cw3.1" && snap.Mode == "unavailable" {
 		s.lastUsable = Snapshot{}
@@ -330,7 +338,11 @@ func (s *Store) poll(ctx context.Context) {
 		s.lastUsable = snap
 	}
 	s.diag = diag
+	// Seed reports only from the forecast that would actually be displayed
+	// for this completed poll. Cached/unavailable output is not eligible.
+	published := forecastForDisplay(s.snap, s.lastUsable, snap.Fetched)
 	s.mu.Unlock()
+	s.reports.remember(published, snap.Fetched)
 }
 
 // Missing optional per-train details are not a primary feed outage.

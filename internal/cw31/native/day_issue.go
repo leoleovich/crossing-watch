@@ -1,17 +1,38 @@
 package native
 
 import (
+	"maps"
 	"sort"
 )
 
 func (d *Day) IssueForecast(n float64) map[string]map[Key]Estimate {
 	d.RebuildSameDay()
+	d.coordinateAnchorEnabled = make(map[string]bool)
+	d.coordinateClosingReference = make(map[string]map[Key]Estimate)
+	d.coordinateStockForecast = make(map[string]map[Key]Estimate)
+	acceptedAny := false
 	out := make(map[string]map[Key]Estimate, len(d.State.ActiveIDs))
 	progress := make(map[string]float64, len(d.State.ActiveIDs))
 	nextExitPrior := make(map[string]nearExitEstimate)
 	for _, id := range d.State.ActiveIDs {
+		d.chooseCoordinateDeparture(n, id)
+		if d.coordinateAnchorEnabled[id] {
+			acceptedAny = true
+			adjusted, ah := d.anchor(id, n)
+			d.coordinateAnchorEnabled[id] = false
+			stock, sh := d.anchor(id, n)
+			ref, _ := d.trainForecast(n, id, nil)
+			d.coordinateStockForecast[id] = maps.Clone(ref)
+			if ah && sh && adjusted.Time > stock.Time {
+				d.coordinateClosingReference[id] = ref
+			}
+			d.coordinateAnchorEnabled[id] = true
+		}
 		fc, src := d.trainForecast(n, id, nil)
 		out[id] = fc
+		if !d.coordinateAnchorEnabled[id] {
+			d.coordinateStockForecast[id] = maps.Clone(fc)
+		}
 		if a, ok := d.anchor(id, n); ok && a.Event == "A" && trainKind(serviceCode(id)) == "DART" {
 			if cx, ok := nearExitCrossing(a.Code, d.State.Meta[id].Direction); ok {
 				if q, ok := fc[Key{Code: "cx", Event: cx}]; ok && finite(q[0]) {
@@ -35,6 +56,23 @@ func (d *Day) IssueForecast(n float64) map[string]map[Key]Estimate {
 			}
 		}
 	}
+	d.forwardFit = d.makeForwardBoardFit(n, out, progress, false)
+	d.forwardStockFit = nil
+	if acceptedAny {
+		d.forwardStockFit = d.makeForwardBoardFit(n, d.coordinateStockForecast, progress, true)
+	}
+	d.applyIssueHeadway(n, out, progress)
+	if acceptedAny {
+		d.applyIssueHeadway(n, d.coordinateStockForecast, progress)
+	} else {
+		d.coordinateStockForecast = nil
+	}
+	d.lastEntries = d.entryMemo
+	d.nearExitPrior = nextExitPrior
+	return out
+}
+
+func (d *Day) applyIssueHeadway(n float64, out map[string]map[Key]Estimate, progress map[string]float64) {
 	type item struct {
 		id string
 		t  float64
@@ -80,7 +118,4 @@ func (d *Day) IssueForecast(n float64) map[string]map[Key]Estimate {
 			}
 		}
 	}
-	d.lastEntries = d.entryMemo
-	d.nearExitPrior = nextExitPrior
-	return out
 }

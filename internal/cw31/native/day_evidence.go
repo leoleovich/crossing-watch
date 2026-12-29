@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -27,8 +28,10 @@ func (d *Day) Ingest(n float64, trains []Train, routes map[string][]Stop, utcOff
 	d.issueBoards = make(map[string][]Board)
 	var running, noCoordinates, listed, placed int
 	d.boardOffset = utcOffset
+	nextPositionTrack := make(map[string]boardCoordinateTrack)
 	b := BoardIssue{At: n, IDs: make([]string, 0, len(tt)), Rows: make(map[string]boardEvidence, len(tt))}
 	for _, t := range tt {
+		t = d.quarantineContradictedMovement(t, n, utcOffset)
 		id := t.ID
 		if _, ok := s.Current[id]; !ok {
 			b.IDs = append(b.IDs, id)
@@ -37,7 +40,17 @@ func (d *Day) Ingest(n float64, trains []Train, routes map[string][]Stop, utcOff
 			s.Meta[id] = TrainMeta{t.Code, t.Direction, t.Kind, t.Origin, t.Destination}
 		}
 		s.Current[id] = TrainState{Status: t.CurrentStatus, Lat: t.ReportedLat, LastDetail: wall(t.LastDetail), MovementEmpty: t.MovementEmpty}
-		b.Rows[id] = compactBoards(t.Boards)
+		evidence := compactBoards(t.Boards)
+		if track, ok := trackBoardCoordinate(t, wall(t.LastCurrent), n, s.PositionTrack[id]); ok {
+			nextPositionTrack[id] = track
+			phase, name, _ := strings.Cut(evidence.LatestLocation.LastLocation, " ")
+			if phase == "Departed" && d.names[name] == track.Station && track.First > 0 && track.Before > 0 {
+				evidence.PositionFirst = track.First
+				evidence.PositionBefore = track.Before
+				evidence.PositionDirection = track.Direction
+			}
+		}
+		b.Rows[id] = evidence
 		var recent []Board
 		listedNow, placedNow := false, false
 		for _, row := range t.Boards {
@@ -127,7 +140,9 @@ func (d *Day) Ingest(n float64, trains []Train, routes map[string][]Stop, utcOff
 				}
 				r.Schedule[c] = [2]float64{nonzeroSub(wall(stop.ScheduledA), d.Zero), nonzeroSub(wall(stop.ScheduledD), d.Zero)}
 			}
-			d.Routes[t.Code] = r
+			// Live route schedules are evidence for this exact dated service,
+			// not a replacement for another service or the historical template.
+			d.Routes[id] = r
 		}
 	}
 	// Feed-wide losses, not one odd train. Position loss: the boards list running trains but give
@@ -138,6 +153,7 @@ func (d *Day) Ingest(n float64, trains []Train, routes map[string][]Stop, utcOff
 	d.positionLoss = listed >= positionLossMinTrains && float64(placed) < positionLossShare*float64(listed)
 	d.coordinateLoss = running >= positionLossMinTrains && float64(running-noCoordinates) < positionLossShare*float64(running)
 	s.ActiveIDs = b.IDs
+	s.PositionTrack = nextPositionTrack
 	s.Boards = append(s.Boards, b)
 	d.same = nil
 	return nil
@@ -182,7 +198,7 @@ func containsString(seq []string, v string) bool {
 }
 
 func (d *Day) seqOf(id string) []string {
-	if r, ok := d.Routes[serviceCode(id)]; ok {
+	if r, _, ok := d.routeFor(id); ok {
 		return r.Seq
 	}
 	seq := append([]string(nil), d.State.KindOrder[id]...)
@@ -210,7 +226,7 @@ func eventPosition(seq []string, key Key) int {
 }
 
 func (d *Day) schedStep(id string, seq []string, p0, p1 int) float64 {
-	r, ok := d.Routes[serviceCode(id)]
+	r, _, ok := d.routeFor(id)
 	if !ok {
 		return 180
 	}

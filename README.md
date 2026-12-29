@@ -121,7 +121,7 @@ sudo systemctl enable --now crossing-watch-auto-deploy.timer   # resume
 
 ## Closure reports
 
-The most recent unambiguous estimate remains under the chart for two minutes. Observers can report the actual closing and reopening minutes. The form defaults to the estimated times and uses Dublin time. A report is an unverified observation for later comparison, not a live barrier reading, and cannot change forecasts.
+The most recent unambiguous estimate remains under the chart for two minutes. Eligible estimates are remembered from accepted published polls, even if nobody opened the chart during that poll. Observers can report the actual closing and reopening minutes. The form defaults to the estimated times and uses Dublin time. A report is an unverified observation for later comparison, not a live barrier reading, and cannot change forecasts.
 
 Reports are kept in process memory until the next restart, capped at 256 reports and 24 hours. No report files are written.
 

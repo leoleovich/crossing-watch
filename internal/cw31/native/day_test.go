@@ -31,7 +31,7 @@ func TestDayIngestBoardStateAndTrackCircuits(t *testing.T) {
 	if err := d.Ingest(800, []Train{row}, route, 0); err != nil {
 		t.Fatal(err)
 	}
-	if got := d.Routes["E000"]; len(got.Seq) != 2 || got.Seq[0] != "GCDK" || got.Schedule["GCDK"][0] != 705 {
+	if got := d.Routes[id]; len(got.Seq) != 2 || got.Seq[0] != "GCDK" || got.Schedule["GCDK"][0] != 705 {
 		t.Fatalf("route ordering, deduplication or final schedule: %+v", got)
 	}
 	if len(d.State.Stamps[id][Key{Code: "GCDK", Event: "D"}]) != 0 {
@@ -149,7 +149,7 @@ func TestDayIngestConvertsOffsetButNotBoardSourceClock(t *testing.T) {
 	if got := d.State.Boards[0].Rows[id].Latest; got != epoch+offset-3 {
 		t.Fatalf("source time already in local clock must not be shifted: %v", got)
 	}
-	if got := d.Routes["E000"].Schedule["LDWNE"]; got != [2]float64{epoch + offset - 40 - 86400, 0} {
+	if got := d.Routes[id].Schedule["LDWNE"]; got != [2]float64{epoch + offset - 40 - 86400, 0} {
 		t.Fatalf("routing must store schedule relative to the local day: %v", got)
 	}
 }

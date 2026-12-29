@@ -27,6 +27,7 @@ const (
 type narrowState struct {
 	issue        float64
 	prior, stock map[gateJoinPair]narrowDecision
+	queueRank    gateJoinPair
 	joined       map[gateJoinPair]bool // pairs the previous refresh's fit joined as one closure
 }
 
@@ -164,6 +165,20 @@ func fitGateCyclesNarrow(inputs []gateCandidate, p gateParams, theta float64, lo
 		}
 		return a.id < b.id
 	})
+	// Swap only an adjacent, same-direction unobserved pair whose modeled
+	// amber and passage are both near ties. Never jump an intervening train.
+	if narrow != nil && allowHold && narrow.queueRank.first != "" {
+		for i := 1; i < len(rem); i++ {
+			a, b := rem[i-1], rem[i]
+			if a.id == narrow.queueRank.opposite && b.id == narrow.queueRank.first &&
+				a.direction == b.direction && !locked[a.id] && !locked[b.id] &&
+				!a.observedTriggerAmber && !b.observedTriggerAmber &&
+				math.Abs(a.amber-b.amber) <= 60 && math.Abs(a.passage-b.passage) <= 60 {
+				rem[i-1], rem[i] = b, a
+				break
+			}
+		}
+	}
 	out := make([]GateWindow, 0, len(rem))
 	held := make(map[string]float64)
 	direction := make(map[string]string, len(inputs))

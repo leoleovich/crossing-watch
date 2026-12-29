@@ -20,10 +20,12 @@ type Window struct {
 }
 
 type Result struct {
-	Epoch             int64
-	Available         bool
-	Windows           map[string][]Window
-	CarriedDirections map[string]string // internal validation only
+	Epoch               int64
+	Available           bool
+	Windows             map[string][]Window
+	CarriedDirections   map[string]string // internal validation only
+	CorrectedDirections map[string]string // independently corroborated conflicting direction fields, internal validation only
+	ResolvedDirections  map[string]string // corroborated missing direction fields, internal validation only
 }
 
 type Engine struct {
@@ -86,9 +88,32 @@ func (e *Engine) Predict(ctx context.Context, req Request) (Result, error) {
 		e.narrowPrior = narrowHistory{}
 		return result, nil
 	}
+	req = withoutFutureBoardEvidence(req)
+	req = e.day.sanitizeMovementRequest(req, n, true)
+	var correctedDirections map[string]string
+	req, correctedDirections = e.correctInputDirections(req)
+	var resolvedDirections map[string]string
+	req, resolvedDirections = e.day.resolveMissingCurrentDirections(req)
+	req, resolvedDirections = e.resolveUnclassifiedDirections(req, resolvedDirections)
+	var retainedDirectionTracks map[string]dropoutTrack
+	req, resolvedDirections, correctedDirections, retainedDirectionTracks = e.retainDirectionFromTrack(req, resolvedDirections, correctedDirections, true)
+	e.day.completeInitiallyUnknownDirections(req)
+	e.repairConfirmedDirections(req)
 	real := req.Trains
+	// An unresolved direction must not invalidate unrelated supported trains.
+	// Preserve raw actual evidence but do not forecast a direction we cannot
+	// authenticate on this refresh.
+	unresolved := map[string]bool{}
+	for _, t := range real {
+		old, known := e.day.State.Meta[t.ID]
+		if !validGateDirection(t.Direction) || known && validGateDirection(old.Direction) && old.Direction != t.Direction {
+			unresolved[t.ID] = true
+		}
+	}
 	trains, carries := e.dropout.restore(req)
 	req.Trains = trains
+	// Carried rows may retain a value excluded on a previous real issue.
+	req = e.day.sanitizeMovementRequest(req, n, false)
 	day := e.day
 	day.cancelledOrigin = e.dropout.cancelled
 	if err := day.Ingest(n, req.Trains, req.Routes, int64(req.UTCOffset)); err != nil {
@@ -101,22 +126,30 @@ func (e *Engine) Predict(ctx context.Context, req Request) (Result, error) {
 	// dropout forecasts. Stored rows must not move directly observed trains
 	// in the trajectory model.
 	active := day.State.ActiveIDs
-	if len(carries) > 0 {
+	if len(carries) > 0 || len(unresolved) > 0 {
 		day.State.ActiveIDs = make([]string, 0, len(real))
 		for _, id := range active {
-			if _, carried := carries[id]; !carried {
+			if _, carried := carries[id]; !carried && !unresolved[id] {
 				day.State.ActiveIDs = append(day.State.ActiveIDs, id)
 			}
 		}
 	}
+	day.forwardProbe = len(carries) == 0
+	day.forwardClocks = nil
 	cross := day.IssueForecast(n)
 	day.State.ActiveIDs = active
 	for id := range carries {
 		cross[id] = day.TrainForecast(n, id, nil)
+		if day.coordinateStockForecast != nil {
+			day.coordinateStockForecast[id] = cross[id]
+		}
 	}
 	directions := make(map[string]string, len(req.Trains))
 	byID := make(map[string]Train, len(req.Trains))
 	for _, t := range req.Trains {
+		if unresolved[t.ID] {
+			continue
+		}
 		directions[t.ID] = day.State.Meta[t.ID].Direction
 		byID[t.ID] = t
 	}
@@ -143,8 +176,9 @@ func (e *Engine) Predict(ctx context.Context, req Request) (Result, error) {
 	}
 	predictEvent := memoizeForecastEvents(day, n)
 	gateInput := GateInput{
-		CarryCrossings: allowed,
-		Issue:          n, Directions: directions, Forecasts: cross, Stamps: asOf, Over: e.params, Theta: e.theta,
+		CarryCrossings:   allowed,
+		closingReference: day.coordinateClosingReference,
+		Issue:            n, Directions: directions, Forecasts: cross, Stamps: asOf, Over: e.params, Theta: e.theta,
 		PredictEvent: func(id string, key Key) (float64, bool) {
 			v, ok := predictEvent(id, key)
 			return v[0], ok
@@ -155,6 +189,7 @@ func (e *Engine) Predict(ctx context.Context, req Request) (Result, error) {
 		gateInput.narrowJoined = e.narrowPrior.joined
 	}
 	raw, held, narrowStock := gateForecast(gateInput)
+	forwardFit := day.forwardFit
 	if hasCarriedConflict(raw, carries) {
 		// If stale evidence cannot be reconciled, it must not blanket
 		// out a supported forecast for the real trains.
@@ -163,6 +198,86 @@ func (e *Engine) Predict(ctx context.Context, req Request) (Result, error) {
 		}
 		carries = nil
 		raw, held, narrowStock = gateForecast(gateInput)
+	}
+	// A statistical board-clock correction must not remove supported
+	// forecasts or create an unsupported cycle relative to the stock
+	// route fit. All trains are solved together; never hide a conflict.
+	if day.coordinateStockForecast != nil {
+		alternative := gateInput
+		alternative.Forecasts = day.coordinateStockForecast
+		alternative.closingReference = nil
+		stockEvent := memoizeForecastEvents(day, n)
+		stockLookup := func(id string, key Key) (Estimate, bool) {
+			accepted := day.coordinateAnchorEnabled[id]
+			day.coordinateAnchorEnabled[id] = false
+			q, ok := stockEvent(id, key)
+			day.coordinateAnchorEnabled[id] = accepted
+			return q, ok
+		}
+		alternative.PredictEvent = func(id string, k Key) (float64, bool) { q, ok := stockLookup(id, k); return q[0], ok }
+		w, h, narrow := gateForecast(alternative)
+		if !retryPreservesCoverage(n, req.UTCOffset, w, raw) ||
+			!coordinatePreservesPassageTiming(n, alternative, gateInput, w, raw, h, held) ||
+			coordinateRejectsAdjacentOnset(n, req.UTCOffset, alternative, gateInput, w, raw, h, held) {
+			raw, held, narrowStock = w, h, narrow
+			gateInput, cross = alternative, alternative.Forecasts
+			day.coordinateAnchorEnabled = map[string]bool{}
+			predictEvent = stockLookup
+			forwardFit = day.forwardStockFit
+		}
+	}
+	if forwardFit != nil && len(carries) == 0 {
+		alternative := gateInput
+		alternative.Forecasts = forwardFit.estimates
+		day.forwardClocks = forwardFit.clocks
+		altEvent := memoizeForecastEvents(day, n)
+		alternative.PredictEvent = func(id string, k Key) (float64, bool) { q, ok := altEvent(id, k); return q[0], ok }
+		w, h, narrow := gateForecast(alternative)
+		if retryPreservesCoverage(n, req.UTCOffset, raw, w) &&
+			coordinatePreservesFuturePassages(n, req.UTCOffset, gateInput, alternative, raw, w, held, h) &&
+			retryPreservesActiveRoad(n, req.UTCOffset, raw, w) {
+			raw, held, narrowStock = w, h, narrow
+			gateInput, cross = alternative, alternative.Forecasts
+			predictEvent = altEvent
+			for id, exit := range forwardFit.exits {
+				day.nearExitPrior[id] = exit
+			}
+		} else {
+			day.forwardClocks = nil
+		}
+	}
+	if len(carries) == 0 && len(day.forwardClocks) == 0 {
+		if alternative, tie, ok := day.queueTieAlternative(gateInput); ok {
+			w, h, narrow := gateForecast(alternative)
+			a, aok := coordinateVisiblePassage(alternative, h, tie.crossing, tie.first)
+			b, bok := coordinateVisiblePassage(alternative, h, tie.crossing, tie.second)
+			if aok && bok && a < b &&
+				queueTieHoldCost(alternative, h) <= queueTieHoldCost(gateInput, held)+30 &&
+				retryPreservesCoverage(n, req.UTCOffset, raw, w) &&
+				retryPreservesCoverage(n, req.UTCOffset, w, raw) &&
+				coordinatePreservesFuturePassages(n, req.UTCOffset, gateInput, alternative, raw, w, held, h) &&
+				coordinatePreservesFuturePassages(n, req.UTCOffset, alternative, gateInput, w, raw, h, held) &&
+				retryPreservesActiveRoad(n, req.UTCOffset, raw, w) {
+				raw, held, narrowStock = w, h, narrow
+				gateInput, cross = alternative, alternative.Forecasts
+
+			}
+		}
+	}
+	if len(carries) == 0 && len(day.forwardClocks) == 0 {
+		if alternative, tie, ok := day.corroboratedQueueAlternative(gateInput, raw, held); ok {
+			w, h, narrow := gateForecast(alternative)
+			if corroboratedOrderRepaired(gateInput, raw, w, held, h, tie) &&
+				queueTieHoldCost(alternative, h) <= queueTieHoldCost(gateInput, held)+30 &&
+				retryPreservesCoverage(n, req.UTCOffset, raw, w) &&
+				retryPreservesCoverage(n, req.UTCOffset, w, raw) &&
+				coordinatePreservesFuturePassages(n, req.UTCOffset, gateInput, alternative, raw, w, held, h) &&
+				coordinatePreservesFuturePassages(n, req.UTCOffset, alternative, gateInput, w, raw, h, held) &&
+				retryPreservesActiveRoad(n, req.UTCOffset, raw, w) {
+				raw, held, narrowStock = w, h, narrow
+				gateInput, cross = alternative, alternative.Forecasts
+			}
+		}
 	}
 	// Remember the stock grouping, not a restored pairing: a retry cannot
 	// reinforce itself through successive refreshes.
@@ -189,11 +304,12 @@ func (e *Engine) Predict(ctx context.Context, req Request) (Result, error) {
 		return result, err
 	}
 	e.refineGateWindows(req.Epoch, req.UTCOffset, gateInput, raw, held, byID, predictEvent)
-	for _, correction := range day.expiredApproachCandidates(gateInput, raw, held, byID, req.Epoch) {
+	for _, correction := range day.expiredApproachCandidates(gateInput, raw, held, byID, req.Epoch, e.groupingPrior) {
 		alternative := correction.retry(gateInput)
 		w, h := GateForecast(alternative)
 		e.refineGateWindows(req.Epoch, req.UTCOffset, alternative, w, h, byID, predictEvent)
-		if correction.recovered(w, n) &&
+		if correction.recovered(w, req.Epoch, req.UTCOffset) &&
+			correction.preservesFuture(gateInput, alternative, raw, w, held, h, req.Epoch, req.UTCOffset) &&
 			retryPreservesCoverage(n, req.UTCOffset, raw, w) &&
 			retryPreservesActiveRoad(n, req.UTCOffset, raw, w) {
 			raw, held, gateInput, cross = w, h, alternative, alternative.Forecasts
@@ -204,6 +320,8 @@ func (e *Engine) Predict(ctx context.Context, req Request) (Result, error) {
 		return VisiblePassage(directions[id], cx, asOf[id])
 	})
 	if err == nil {
+		result.CorrectedDirections = correctedDirections
+		result.ResolvedDirections = resolvedDirections
 		for id := range carries {
 			if result.CarriedDirections == nil {
 				result.CarriedDirections = map[string]string{}
@@ -217,6 +335,7 @@ func (e *Engine) Predict(ctx context.Context, req Request) (Result, error) {
 		e.groupingPrior = prior
 		e.narrowPrior = narrowHistory{issue: n, decision: narrowStock, joined: joinedPairs(prior.windows)}
 		e.dropout.observe(req.Epoch, req.UTCOffset, real, result, asOf)
+		e.preserveRetainedDirectionTracks(retainedDirectionTracks, result)
 		day.rememberOriginWindows(n, result)
 	}
 	return result, err

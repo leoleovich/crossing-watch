@@ -223,6 +223,9 @@ func (d *Day) trainForecast(n float64, id string, targets []Key) (map[Key]Estima
 			constraints = append(constraints, Constraint{Key: b.k, Hi: &t})
 		}
 	}
+	if trial, ok := d.forwardClocks[id]; ok && trial.anchor == anchor {
+		soft = trial.clock
+	}
 	same := d.same.tripsNear(dn, k, anchor.Time, n)
 	return predict(id, n, anchor, seq, dn, kind, sched, targets, &soft, constraints, same), "event"
 }

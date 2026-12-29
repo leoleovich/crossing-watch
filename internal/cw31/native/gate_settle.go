@@ -134,11 +134,21 @@ func (p preparedGate) settle(allowHold bool) (map[string][]GateWindow, gateTimes
 					}
 				}
 				sort.SliceStable(ids, func(i, j int) bool { return p.base[cx][ids[i]] < p.base[cx][ids[j]] })
+				rank := p.in.queueRank
+				if allowHold && rank.first != "" {
+					for i := 1; i < len(ids); i++ {
+						a, b := ids[i-1], ids[i]
+						if a == rank.opposite && b == rank.first && !p.locked[cx][a] && !p.locked[cx][b] && math.Abs(p.base[cx][a]-p.base[cx][b]) <= 60 {
+							ids[i-1], ids[i] = b, a
+							break
+						}
+					}
+				}
 				for i := 1; i < len(ids); i++ {
 					t0, t1 := ids[i-1], ids[i]
 					b0, b1 := p.base[cx][t0], p.base[cx][t1]
 					e0 := b0 + math.Max(eff[cx][t0], next[cx][t0])
-					need := e0 + math.Min(gateMinHeadway, b1-b0) - b1
+					need := e0 + math.Min(gateMinHeadway, math.Abs(b1-b0)) - b1
 					if need > math.Max(eff[cx][t1], next[cx][t1])+gateSettleEps {
 						if p.locked[cx][t1] && !p.spacingMovable(cx, t1) {
 							ok = false

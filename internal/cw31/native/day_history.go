@@ -10,6 +10,7 @@ import (
 type boardLast struct {
 	text          string
 	firstReported float64
+	lastReported  float64
 	position      int
 }
 
@@ -30,9 +31,10 @@ type nearTrip struct {
 }
 
 type sameDay struct {
-	ev    map[string]map[Key][]Stamp
-	bound map[string][]evidenceBound
-	index map[tripAnchorIndex][]nearTrip
+	positionAnchor map[coordinateAnchorKey]float64
+	ev             map[string]map[Key][]Stamp
+	bound          map[string][]evidenceBound
+	index          map[tripAnchorIndex][]nearTrip
 }
 
 // RebuildSameDay applies board transition logic to the actual issue history,
@@ -40,7 +42,7 @@ type sameDay struct {
 // track-circuit stamps and thus cannot become observed gate triggers.
 func (d *Day) RebuildSameDay() {
 	s := d.State
-	sd := &sameDay{ev: make(map[string]map[Key][]Stamp, len(s.Stamps)), bound: make(map[string][]evidenceBound), index: make(map[tripAnchorIndex][]nearTrip)}
+	sd := &sameDay{positionAnchor: make(map[coordinateAnchorKey]float64), ev: make(map[string]map[Key][]Stamp, len(s.Stamps)), bound: make(map[string][]evidenceBound), index: make(map[tripAnchorIndex][]nearTrip)}
 	order := make([]string, 0, len(s.Stamps))
 	ensure := func(id string) map[Key][]Stamp {
 		r := sd.ev[id]
@@ -74,7 +76,7 @@ func (d *Day) RebuildSameDay() {
 	for _, b := range s.Boards {
 		for _, id := range b.IDs {
 			best := b.Rows[id].LatestLocation
-			if best.SourceTime == 0 {
+			if best.SourceTime == 0 || best.SourceTime > b.At {
 				continue
 			}
 			prev, had := last[id]
@@ -82,6 +84,10 @@ func (d *Day) RebuildSameDay() {
 				prev.position = -1
 			}
 			if had && prev.text == best.LastLocation {
+				if best.SourceTime > prev.lastReported {
+					prev.lastReported = best.SourceTime
+					last[id] = prev
+				}
 				continue
 			}
 			kind, name, _ := strings.Cut(best.LastLocation, " ")
@@ -91,17 +97,28 @@ func (d *Day) RebuildSameDay() {
 				ev = "A"
 			}
 			key := Key{Code: code, Event: ev}
+			// A prior inferred departure must not reintroduce a departure
+			// which was independently contradicted by a later true arrival.
+			if ev == "D" && best.SourceTime <= s.ContradictedDepartureBoardBefore[id][code] {
+				continue
+			}
+			if ev == "D" && len(s.ContradictedStamps[id][key]) > 0 {
+				arrivals := s.Stamps[id][Key{Code: code, Event: "A"}]
+				if len(arrivals) > 0 && best.SourceTime < arrivals[len(arrivals)-1].Time {
+					continue
+				}
+			}
 			seq := d.seqOf(id)
 			pos := eventPosition(seq, key)
 			if code == "" || (kind != "Arrived" && kind != "Departed") || pos < 0 {
-				last[id] = boardLast{best.LastLocation, best.SourceTime, prev.position}
+				last[id] = boardLast{best.LastLocation, best.SourceTime, best.SourceTime, prev.position}
 				continue
 			}
 			if prev.position >= 0 && pos <= prev.position {
 				continue
 			}
 			fresh := !had || prev.position < 0 || best.SourceTime-prev.firstReported <= d.schedStep(id, seq, prev.position, pos)+150
-			last[id] = boardLast{best.LastLocation, best.SourceTime, pos}
+			last[id] = boardLast{best.LastLocation, best.SourceTime, best.SourceTime, pos}
 			if !fresh {
 				sd.bound[id] = append(sd.bound[id], evidenceBound{b.At, key, best.SourceTime - 13})
 				continue
@@ -118,6 +135,9 @@ func (d *Day) RebuildSameDay() {
 			if !stamped {
 				// Copy before modifying a slice shared with the real stamp store.
 				clock := d.inferredBoardEventTime(id, key, b.At, best.SourceTime)
+				if candidate, ok := d.coordinateDepartureTime(id, key, b.At, best.SourceTime, prev.lastReported, b.Rows[id], clock, seq, r); ok {
+					sd.positionAnchor[coordinateAnchorKey{id, key, b.At}] = candidate
+				}
 				ns := append(append([]Stamp(nil), old...), Stamp{b.At, clock})
 				sort.SliceStable(ns, func(i, j int) bool {
 					if ns[i].At == ns[j].At {
@@ -167,7 +187,11 @@ func (d *Day) anchor(id string, av float64) (Anchor, bool) {
 		}
 		for i := len(stamps) - 1; i >= 0; i-- {
 			if stamps[i].At <= av {
-				best, out = pos, Anchor{Code: key.Code, Event: key.Event, Time: stamps[i].Time}
+				clock := stamps[i].Time
+				if candidate, ok := d.same.positionAnchor[coordinateAnchorKey{id, key, stamps[i].At}]; ok && d.coordinateAnchorEnabled[id] {
+					clock = candidate
+				}
+				best, out = pos, Anchor{Code: key.Code, Event: key.Event, Time: clock}
 				break
 			}
 		}
@@ -194,10 +218,11 @@ func (d *Day) sched(id, c string) [2]float64 {
 	if v, ok := d.State.Schedule[id][c]; ok {
 		return v
 	}
-	v := d.Routes[serviceCode(id)].Schedule[c]
+	route, zero, _ := d.routeFor(id)
+	v := route.Schedule[c]
 	for i := range v {
 		if v[i] != 0 {
-			v[i] += d.Zero
+			v[i] += zero
 		}
 	}
 	return v

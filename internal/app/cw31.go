@@ -119,7 +119,7 @@ func (f *cw31Engine) predict(ctx context.Context, request cw31Request) (cw31Resp
 		return cw31Response{}, fmt.Errorf("cw3.1: %w", err)
 	}
 	r := nativeResponse(src)
-	if err := validateCW31WithCarry(r, request, src.CarriedDirections); err != nil {
+	if err := validateCW31WithEvidence(r, request, src.CarriedDirections, src.CorrectedDirections, src.ResolvedDirections); err != nil {
 		return r, err
 	}
 	if r.Available {
@@ -135,6 +135,15 @@ func validateCW31(v cw31Response, req cw31Request) error {
 }
 
 func validateCW31WithCarry(v cw31Response, req cw31Request, retained map[string]string) error {
+	return validateCW31WithCorrections(v, req, retained, nil)
+}
+func validateCW31WithCorrections(v cw31Response, req cw31Request, retained, corrected map[string]string) error {
+	return validateCW31WithEvidence(v, req, retained, corrected, nil)
+}
+func validateCW31WithDirections(v cw31Response, req cw31Request, retained, resolved map[string]string) error {
+	return validateCW31WithEvidence(v, req, retained, nil, resolved)
+}
+func validateCW31WithEvidence(v cw31Response, req cw31Request, retained, corrected, resolved map[string]string) error {
 	if !v.Available {
 		return nil
 	}
@@ -144,6 +153,22 @@ func validateCW31WithCarry(v cw31Response, req cw31Request, retained map[string]
 	byID := map[string]TrainDiagnostic{}
 	for _, t := range req.Trains {
 		byID[t.ID] = t
+	}
+	for id, dir := range resolved {
+		known, ok := byID[id]
+		if !ok || known.Direction != "" || !(dir == "N" || dir == "S") {
+			return errors.New("invalid cw3.1 resolved direction")
+		}
+		known.Direction = dir
+		byID[id] = known
+	}
+	for id, dir := range corrected {
+		t, ok := byID[id]
+		if !ok || !(dir == "N" || dir == "S") || !(t.Direction == "N" || t.Direction == "S") || dir == t.Direction {
+			return errors.New("invalid cw3.1 corrected direction")
+		}
+		t.Direction = dir
+		byID[id] = t
 	}
 	for id, dir := range retained {
 		if _, ok := byID[id]; ok || (dir != "N" && dir != "S") {

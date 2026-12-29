@@ -7,35 +7,38 @@ import (
 )
 
 func (t *Tracker) ingestBoards(rows []Row, now int64) {
-	for _, r := range rows {
-		if _, ok := stations[r.Station]; !ok || r.Code == "" {
-			continue
-		}
-		if r.A > now+3600 && r.D > now+3600 {
-			continue
-		}
-		x := t.get(r.Code, r.Date, now)
+	batch := orderedBoardGroups(rows, now)
+	for _, group := range batch.groups {
+		first := rows[group[0]]
+		x := t.get(first.Code, first.Date, now)
 		if x == nil {
 			continue
 		}
-		x.LastSeen = now
-		x.LastBoard = now
-		x.Board[r.Station] = r
-		x.BoardSeen[r.Station] = now
-		if d := direction(r.Direction); d != "" {
+		for _, i := range group {
+			r := rows[i]
+			x.LastSeen = now
+			x.LastBoard = now
+			x.Board[r.Station] = r
+			x.BoardSeen[r.Station] = now
+			if r.Kind != "" {
+				x.Kind = r.Kind
+			}
+			if r.Origin != "" {
+				x.Origin = r.Origin
+			}
+			if r.Destination != "" {
+				x.Destination = r.Destination
+			}
+			if v, e := strconv.ParseInt(r.Late, 10, 64); e == nil {
+				x.Delay = v * 60
+			}
+		}
+		if d := newestBoardDirection(rows, group, batch.sources); d != "" {
 			x.Direction = d
 		}
-		if r.Kind != "" {
-			x.Kind = r.Kind
-		}
-		x.Origin = r.Origin
-		x.Destination = r.Destination
-		if v, e := strconv.ParseInt(r.Late, 10, 64); e == nil {
-			x.Delay = v * 60
-		}
 		if x.Direction == "" {
-			x.Direction = side(r.Destination)
-			if side(r.Origin) == x.Direction {
+			x.Direction = side(x.Destination)
+			if side(x.Origin) == x.Direction {
 				x.Direction = ""
 			}
 		}

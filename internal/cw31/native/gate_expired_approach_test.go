@@ -17,6 +17,17 @@ func TestExpiredApproachUsesFreshCorroboratedNextStationBoard(t *testing.T) {
 		want   bool
 	}{
 		{"expired estimate, next station future", nil, true},
+		{"subsecond expiry is not a visible block", func(in *GateInput, w map[string][]GateWindow, _ map[string]Train) {
+			k := Key{Code: "cx", Event: "serpentine"}
+			q := in.Forecasts[id][k]
+			delta := n - crossingGateParams(cx, nil).release + 0.2 - q[0]
+			q[0] += delta
+			q[1] += delta
+			q[2] += delta
+			in.Forecasts[id][k] = q
+			in.PredictEvent = func(_ string, k Key) (float64, bool) { return q[0] + 20, k == (Key{Code: "SMONT", Event: "A"}) }
+			w[cx][0].End = n + 0.2
+		}, true},
 		{"already active", func(_ *GateInput, w map[string][]GateWindow, _ map[string]Train) { w[cx][0].End = n + 20 }, false},
 		{"actual adjacent departure known", func(in *GateInput, _ map[string][]GateWindow, _ map[string]Train) {
 			in.Stamps[id][Key{Code: "LDWNE", Event: "D"}] = n - 70
@@ -68,7 +79,7 @@ func TestExpiredApproachUsesFreshCorroboratedNextStationBoard(t *testing.T) {
 			if tc.mutate != nil {
 				tc.mutate(&in, w, ts)
 			}
-			got := d.expiredApproachCandidates(in, w, nil, ts, int64(n))
+			got := d.expiredApproachCandidates(in, w, nil, ts, int64(n), groupingHistory{})
 			if !tc.want {
 				if len(got) != 0 {
 					t.Fatalf("ineligible correction %+v", got)
@@ -78,11 +89,35 @@ func TestExpiredApproachUsesFreshCorroboratedNextStationBoard(t *testing.T) {
 			if len(got) != 1 || got[0].crossing != cx || got[0].eta != 1010 {
 				t.Fatalf("unexpected correction %+v", got)
 			}
+			before := in.Forecasts[id][k]
 			alt := got[0].retry(in)
-			if alt.Forecasts[id][k][0] != 1010 || in.Forecasts[id][k][0] != 945 ||
+			if alt.Forecasts[id][k][0] != 1010 || in.Forecasts[id][k] != before ||
 				alt.Forecasts[id][Key{Code: "cx", Event: "sandymount"}] != in.Forecasts[id][Key{Code: "cx", Event: "sandymount"}] {
 				t.Fatal("retry changed original or unrelated crossing estimate")
 			}
 		})
+	}
+}
+
+func TestExpiredApproachMiddleRequiresSupportedConsistentPrior(t *testing.T) {
+	const id = "E123|synthetic"
+	const cx = "serpentine"
+	trigger := Key{Code: "GCDK", Event: "D"}
+	arr := Key{Code: "LDWNE", Event: "A"}
+	k := Key{Code: "cx", Event: cx}
+	old := groupingHistory{issue: 950, windows: map[string][]GateWindow{cx: {{Start: 850, End: 1015, IDs: []string{id}}}}, estimates: map[string]map[Key]Estimate{id: {k: {995, 985, 1005, 20}}}, evidence: map[string]map[Key]float64{id: {trigger: 800, arr: 900}}}
+	in := GateInput{Issue: 1000, Stamps: map[string]map[Key]float64{id: {trigger: 800, arr: 900}}}
+	q, ok := old.expiredApproachMiddle(in, id, cx, "LDWNE", trigger, 980, 1040, 20, 1000, 0)
+	if !ok || q != 995 {
+		t.Fatalf("expected supported intermediate estimate, got %v %v", q, ok)
+	}
+	in.Stamps[id][arr] = 910
+	if _, ok = old.expiredApproachMiddle(in, id, cx, "LDWNE", trigger, 980, 1040, 20, 1000, 0); ok {
+		t.Fatal("used stale prior after observed anchor revision")
+	}
+	in.Stamps[id][arr] = 900
+	old.holds = gateTimes{cx: {id: 1000}}
+	if _, ok = old.expiredApproachMiddle(in, id, cx, "LDWNE", trigger, 980, 1040, 20, 1000, 0); ok {
+		t.Fatal("used previously held passage as independent evidence")
 	}
 }

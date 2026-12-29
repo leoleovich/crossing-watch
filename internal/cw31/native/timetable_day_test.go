@@ -42,3 +42,35 @@ func TestWeekendTimetableCodeReuse(t *testing.T) {
 		t.Fatal("weekend fallback reference days discarded")
 	}
 }
+
+func TestAdjacentServiceDateUsesItsOwnHistoricalTimetable(t *testing.T) {
+	h, err := history.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sat, err := NewDay("2026-12-12", h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fri, err := NewDay("2026-12-11", h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		day      *Day
+		id, want string
+	}{
+		{sat, "E201|11 Dec 2026", "HOWTH"}, {sat, "E201|12 Dec 2026", "MHIDE"},
+		{fri, "E201|11 Dec 2026", "HOWTH"}, {fri, "E201|12 Dec 2026", "MHIDE"},
+	} {
+		if got := tc.day.seqOf(tc.id); len(got) == 0 || got[0] != tc.want {
+			t.Fatalf("%s: %v want %s", tc.id, got, tc.want)
+		}
+	}
+	// Documented live route wins even if a historical template suggests another origin.
+	id := "E201|11 Dec 2026"
+	sat.Routes[id] = Route{Seq: []string{"CNLLY", "GCDK"}}
+	if got := sat.seqOf(id); len(got) != 2 || got[0] != "CNLLY" {
+		t.Fatal("historic template overwrote live dated route", got)
+	}
+}

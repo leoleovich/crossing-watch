@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const version = "1.0.32"
+const version = "1.0.33"
 const snapshotFresh = 120 // seconds; matches the UI
 
 // Feed observations record transport/parsing results, not confirmed source freshness.
@@ -79,23 +79,62 @@ type TrainDiagnostic struct {
 	Stops          []Stop             `json:"stops,omitempty"`
 	Plan           []ForecastStop     `json:"plan,omitempty"`
 }
+
+// ForecastInputDiagnostic is the request metadata needed to replay the current
+// poll using the existing train diagnostics. It contains only operator timetable
+// data and cancellation identities, not user observations or model internals.
+// Expose it only in the existing bundle view.
+type ForecastInputDiagnostic struct {
+	Epoch     int64                            `json:"epoch"`
+	Available bool                             `json:"available"`
+	Routes    map[string][]RouteStopDiagnostic `json:"routes,omitempty"`
+	Cancelled []string                         `json:"cancelled,omitempty"`
+}
+
+type RouteStopDiagnostic struct {
+	Code       string `json:"code"`
+	Order      int    `json:"order"`
+	Kind       string `json:"kind"`
+	ScheduledA int64  `json:"scheduledA,omitempty"`
+	ScheduledD int64  `json:"scheduledD,omitempty"`
+}
+
+func forecastInputDiagnostic(req cw31Request) *ForecastInputDiagnostic {
+	v := &ForecastInputDiagnostic{Epoch: req.Epoch, Available: req.Available, Cancelled: append([]string(nil), req.Cancelled...)}
+	if len(req.Routes) != 0 {
+		v.Routes = make(map[string][]RouteStopDiagnostic, len(req.Routes))
+		for id, route := range req.Routes {
+			if len(route) == 0 {
+				continue
+			}
+			stops := make([]RouteStopDiagnostic, 0, len(route))
+			for _, stop := range route {
+				stops = append(stops, RouteStopDiagnostic{Code: stop.Code, Order: stop.Order, Kind: stop.Kind, ScheduledA: stop.ScheduledA, ScheduledD: stop.ScheduledD})
+			}
+			v.Routes[id] = stops
+		}
+	}
+	return v
+}
+
 type DiagnosticSnapshot struct {
-	Version             string                `json:"version"`
-	Poll                uint64                `json:"poll"`
-	PollStarted         int64                 `json:"pollStarted"`
-	Fetched             int64                 `json:"fetched"`
-	PollDurationMS      int64                 `json:"pollDurationMs"`
-	PollIntervalSeconds int64                 `json:"pollIntervalSeconds"`
-	MovementBudget      int                   `json:"movementBudget"`
-	Mode                string                `json:"mode"`
-	Reasons             []Reason              `json:"reasons"`
-	Boards              map[string]FeedStatus `json:"boards"`
-	Current             FeedStatus            `json:"current"`
-	Metrics             TrackerStats          `json:"metrics"`
-	Errors              []string              `json:"errors"`
-	TrainStates         map[string]int        `json:"trainStates"`
-	Trains              []TrainDiagnostic     `json:"-"`
-	Crossings           []CrossingDiagnostic  `json:"crossings"`
+	Version             string                   `json:"version"`
+	Poll                uint64                   `json:"poll"`
+	PollStarted         int64                    `json:"pollStarted"`
+	Fetched             int64                    `json:"fetched"`
+	PollDurationMS      int64                    `json:"pollDurationMs"`
+	PollIntervalSeconds int64                    `json:"pollIntervalSeconds"`
+	MovementBudget      int                      `json:"movementBudget"`
+	Mode                string                   `json:"mode"`
+	Reasons             []Reason                 `json:"reasons"`
+	Boards              map[string]FeedStatus    `json:"boards"`
+	Current             FeedStatus               `json:"current"`
+	Metrics             TrackerStats             `json:"metrics"`
+	Errors              []string                 `json:"errors"`
+	TrainStates         map[string]int           `json:"trainStates"`
+	Trains              []TrainDiagnostic        `json:"-"`
+	ForecastInput       *ForecastInputDiagnostic `json:"-"`
+	Crossings           []CrossingDiagnostic     `json:"crossings"`
 }
 type CrossingDiagnostic struct {
 	ID                string   `json:"id"`
@@ -204,6 +243,9 @@ func (s *Store) debugHandler(w http.ResponseWriter, r *http.Request) {
 	case "bundle":
 		out["diagnostics"] = d
 		out["trains"] = d.Trains
+		if d.ForecastInput != nil {
+			out["forecastInput"] = d.ForecastInput
+		}
 		out["forecast"] = snap
 		out["closureReports"] = s.reports.observations(now)
 	case "trains":

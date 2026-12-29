@@ -27,6 +27,7 @@ type preparedGate struct {
 	in                                                                            GateInput
 	ids                                                                           []string
 	base                                                                          gateTimes
+	closingBase                                                                   gateTimes
 	observed, seen, locked                                                        gateSets
 	params                                                                        map[string]gateParams
 	sigma, knownTrigger, estimatedTrigger, knownRearArrival, estimatedRearArrival gateTimes
@@ -34,7 +35,7 @@ type preparedGate struct {
 }
 
 func prepareGate(in GateInput) preparedGate {
-	p := preparedGate{in: in, ids: orderedKeys(in.Directions), base: newGateTimes(), observed: newGateSets(),
+	p := preparedGate{in: in, ids: orderedKeys(in.Directions), base: newGateTimes(), closingBase: newGateTimes(), observed: newGateSets(),
 		seen: newGateSets(), locked: newGateSets(), params: make(map[string]gateParams, len(CrossingOrder)),
 		sigma: newGateTimes(), knownTrigger: newGateTimes(), estimatedTrigger: newGateTimes(),
 		knownRearArrival: newGateTimes(), estimatedRearArrival: newGateTimes(),
@@ -75,6 +76,21 @@ func prepareGate(in GateInput) preparedGate {
 				continue
 			}
 			p.base[cx][id] = t
+			// Downstream board agreement corroborates the passage/release
+			// correction, not a later unobserved barrier trigger. Preserve
+			// a compatible stock onset reference only for a small positive
+			// source-clock shift. An actual trigger or passage always wins.
+			if !seen && p.knownTrigger[cx][id] == 0 {
+				ref := in.closingReference[id]
+				if old, ok := ref[Key{Code: "cx", Event: cx}]; ok && validOnsetReference(old[0], t) {
+					p.closingBase[cx][id] = old[0]
+					if k, has := gateTrigger(cx, dn); has && p.estimatedTrigger[cx][id] > 0 {
+						if q, ok := ref[k]; ok && validOnsetReference(q[0], p.estimatedTrigger[cx][id]) {
+							p.estimatedTrigger[cx][id] = q[0]
+						}
+					}
+				}
+			}
 			p.sigma[cx][id] = sigma
 			if rule := profile.direction[dn].rear; rule.applies(id) {
 				if at, ok := st[rule.marker]; ok {
@@ -120,6 +136,9 @@ func (p preparedGate) crossing(cx string, late map[string]float64, allowHold boo
 		}
 		t := base + delay
 		amber := t - s.lead
+		if r := p.closingBase[cx][id]; r > 0 {
+			amber = r + delay - s.lead
+		}
 		observedTriggerAmber := false
 		if event, ok := p.knownTrigger[cx][id]; ok {
 			// An observed trigger fixes the closing (CW-07): settle pushes the passage to at
@@ -142,7 +161,7 @@ func (p preparedGate) crossing(cx string, late map[string]float64, allowHold boo
 	// The last pass for a crossing is the one returned, so its narrow-join decisions replace earlier ones.
 	stock := map[gateJoinPair]narrowDecision{}
 	p.narrowStock[cx] = stock
-	narrow := &narrowState{issue: p.in.Issue, prior: p.in.narrowPrior[cx], stock: stock, joined: p.in.narrowJoined[cx]}
+	narrow := &narrowState{issue: p.in.Issue, prior: p.in.narrowPrior[cx], stock: stock, joined: p.in.narrowJoined[cx], queueRank: p.in.queueRank}
 	return fitGateCyclesNarrow(rows, s, p.in.Theta, p.locked[cx], allowHold, narrow, p.in.joinRetry[cx])
 }
 
@@ -159,4 +178,11 @@ func triggerOffset(direction string, p gateParams) float64 {
 		return p.triggerN
 	}
 	return p.triggerS
+}
+
+// The source-clock correction itself is bounded to ten seconds. A larger
+// trajectory change may include different route evidence/holds and must
+// not be treated as a shift of the same closing-marker estimate.
+func validOnsetReference(stock, trial float64) bool {
+	return finite(stock) && finite(trial) && stock > 0 && trial > stock && trial-stock <= 10
 }

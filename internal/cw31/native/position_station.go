@@ -16,5 +16,33 @@ func reportedStation(t Train) string {
 	if !finite(t.ReportedLat) || !finite(t.ReportedLon) {
 		return ""
 	}
-	return reportedStationCodes[[2]int{int(math.Round(t.ReportedLat * 10000)), int(math.Round(t.ReportedLon * 10000))}]
+	// A provider coordinate may be exactly on a four-decimal rounding
+	// boundary (including a negative longitude). Consider both touching
+	// cells without increasing the half-cell tolerance. Accept only one
+	// unambiguous station code; this is not a GPS proximity match.
+	lat, lon := t.ReportedLat*10000, t.ReportedLon*10000
+	if math.Abs(t.ReportedLat) > 90 || math.Abs(t.ReportedLon) > 180 {
+		return ""
+	}
+	const halfCell = 0.500000001 // numerical tolerance for decimal ties
+	found := ""
+	for _, x := range [2]int{int(math.Floor(lat)), int(math.Ceil(lat))} {
+		if math.Abs(lat-float64(x)) > halfCell {
+			continue
+		}
+		for _, y := range [2]int{int(math.Floor(lon)), int(math.Ceil(lon))} {
+			if math.Abs(lon-float64(y)) > halfCell {
+				continue
+			}
+			code := reportedStationCodes[[2]int{x, y}]
+			if code == "" {
+				continue
+			}
+			if found != "" && found != code {
+				return ""
+			}
+			found = code
+		}
+	}
+	return found
 }

@@ -74,12 +74,20 @@ func (c *closureReports) observations(n int64) []closureObservation {
 	}
 	return entries
 }
-func (c *closureReports) forecast(s *Snapshot, n int64) {
+
+// remember sees every accepted published forecast, regardless of site traffic.
+// The same eligibility, retention and bounded anonymous estimate table used by
+// a chart read apply here; it does not attach or mutate response state.
+func (c *closureReports) remember(s Snapshot, n int64) {
 	if c == nil {
 		return
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.rememberLocked(s, n)
+}
+
+func (c *closureReports) rememberLocked(s Snapshot, n int64) {
 	for key, e := range c.known {
 		if e.End < n-reportSubmitAge || e.issued < n-3600 {
 			delete(c.known, key)
@@ -134,6 +142,15 @@ func (c *closureReports) forecast(s *Snapshot, n int64) {
 			}
 		}
 	}
+}
+
+func (c *closureReports) forecast(s *Snapshot, n int64) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.rememberLocked(*s, n)
 	for k, e := range c.known {
 		if k != e.key || e.End > n || e.End <= n-reportDisplayAge {
 			continue
